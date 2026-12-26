@@ -22,7 +22,7 @@ The database structure is recorded as numbered SQL files in `migrations/`. Nothi
 
 If step 4 happens before step 3, the new version fails its `/health` check and Railway keeps the previous version running. Apply the migration, then redeploy.
 
-Migrations should only add to the database, so the version of the app that is already running keeps working between steps 3 and 4.
+Migrations should only add to the database, or remove what the running version doesn't use, so the version of the app that is already running keeps working between steps 3 and 4.
 
 ## The payments migration
 

@@ -85,6 +85,7 @@ Preferred communication style: Simple, everyday language.
 - **Status Indicators**: Visual feedback for active, expiring, and expired passes
 - **Archive System**: Archive passes no longer needed to keep dashboard clean and focused
 - **Pass Extensions**: Add additional classes and cost to existing class packs
+- **Dated Visits**: Every class pack check-in is stored in `check_ins` with its day. Visits from before that table existed show as "date not recorded"
 - **Dated Payments**: Every purchase, extension and membership renewal is stored in `payments` with the day it was paid; a pass's `cost` is their total
 - **Logout**: Secure logout with session cleanup
 

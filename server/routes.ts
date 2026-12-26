@@ -2,13 +2,13 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, paidOnSchema } from "@shared/schema";
+import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema } from "@shared/schema";
 import { canRenew } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
 
 // The app always sends the date; this only covers requests that leave it out.
-const paidOnOrToday = paidOnSchema.default(() => new Date().toISOString().slice(0, 10));
+const dayOrToday = pastDaySchema.default(() => new Date().toISOString().slice(0, 10));
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Health check for the hosting platform - registered before auth so it needs no session.
@@ -83,7 +83,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const newPass = await storage.createClassPass({
         ...passData,
         userId,
-        paidOn: paidOnOrToday.parse(req.body.paidOn),
+        paidOn: dayOrToday.parse(req.body.paidOn),
       });
       
       res.status(201).json(newPass);
@@ -140,6 +140,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/class-passes/:id/check-in", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
+      const visitedOn = dayOrToday.parse(req.body?.visitedOn);
+
       const pass = await storage.getClassPass(req.params.id, userId);
       if (!pass) {
         return res.status(404).json({ message: "Class pass not found" });
@@ -149,18 +151,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "This endpoint is only for class packs" });
       }
 
-      if (!pass.remainingClasses || pass.remainingClasses <= 0) {
+      const updatedPass = await storage.checkIn(req.params.id, userId, visitedOn);
+      if (!updatedPass) {
         return res.status(400).json({ message: "No remaining classes" });
       }
-
-      const updatedPass = await storage.updateClassPass(req.params.id, userId, {
-        remainingClasses: pass.remainingClasses - 1
-      });
 
       res.json(updatedPass);
     } catch (error) {
       console.error("Error checking in");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
       res.status(500).json({ message: "Failed to check in" });
+    }
+  });
+
+  // GET /api/class-passes/:id/check-ins - Dated visits for a class pack, newest first
+  app.get("/api/class-passes/:id/check-ins", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      res.json(await storage.getCheckIns(req.params.id, userId));
+    } catch (error) {
+      console.error("Error fetching check-ins");
+      res.status(500).json({ message: "Failed to fetch check-ins" });
     }
   });
 
@@ -172,7 +185,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const extendSchema = z.object({
         additionalClasses: z.number().min(1).max(50),
         additionalCost: z.number().min(0),
-        paidOn: paidOnOrToday,
+        paidOn: dayOrToday,
       });
 
       const { additionalClasses, additionalCost, paidOn } = extendSchema.parse(req.body);
@@ -208,7 +221,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const userId = req.user.claims.sub;
       const renewal = z.object({
         amount: z.number().int().positive(), // in cents
-        paidOn: paidOnOrToday,
+        paidOn: dayOrToday,
       }).parse(req.body);
 
       const pass = await storage.getClassPass(req.params.id, userId);

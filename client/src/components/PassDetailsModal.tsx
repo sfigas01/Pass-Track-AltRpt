@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PassVisits } from "./PassVisits";
 import { type ClassPass, type UsageSession } from "@shared/schema";
 
 interface PassDetailsModalProps {
   pass: ClassPass;
   onClose: () => void;
+  onAddVisit: (visitedOn: string) => void;
 }
 
 const dollars = (cents: number | null) => `$${((cents ?? 0) / 100).toFixed(2)}`;
@@ -39,7 +41,7 @@ function passFacts(pass: ClassPass): [label: string, value: string][] {
   ];
 }
 
-export function PassDetailsModal({ pass, onClose }: PassDetailsModalProps) {
+export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModalProps) {
   const isUsageBased = pass.trackingType === "usage_based";
   const { data: sessions, isError } = useQuery<UsageSession[]>({
     queryKey: ["/api/class-passes", pass.id, "sessions"],
@@ -64,6 +66,8 @@ export function PassDetailsModal({ pass, onClose }: PassDetailsModalProps) {
         </dl>
 
         {pass.notes && <p className="text-sm whitespace-pre-wrap break-words p-3 bg-muted/30 rounded-md">{pass.notes}</p>}
+
+        {!isUsageBased && <PassVisits pass={pass} onAdd={onAddVisit} />}
 
         {isUsageBased && (
           <section className="space-y-2">

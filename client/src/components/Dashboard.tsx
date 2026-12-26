@@ -3,6 +3,7 @@ import { PassCard } from "./PassCard";
 import { AddPassModal } from "./AddPassModal";
 import { ExtendPassModal } from "./ExtendPassModal";
 import { RenewModal } from "./RenewModal";
+import { today } from "./PastDateInput";
 import { PassDetailsModal } from "./PassDetailsModal";
 import { LogSessionModal } from "./LogSessionModal";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { useTheme } from "./ThemeProvider";
 
 interface DashboardProps {
   passes?: ClassPass[];
-  onCheckIn?: (passId: string) => void;
+  onCheckIn?: (passId: string, visitedOn: string) => void;
   onLogSession?: (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number }) => void;
   onAddPass?: (data: InsertClassPass & { paidOn: string }) => void;
   onExtendPass?: (passId: string, data: { additionalClasses: number; additionalCost: number; paidOn: string }) => void;
@@ -31,7 +32,8 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
   const [showAddModal, setShowAddModal] = useState(false);
   const [extendingPass, setExtendingPass] = useState<ClassPass | null>(null);
   const [renewingPass, setRenewingPass] = useState<ClassPass | null>(null);
-  const [detailsPass, setDetailsPass] = useState<ClassPass | null>(null);
+  const [detailsPassId, setDetailsPassId] = useState<string | null>(null);
+  const detailsPass = passes.find((pass) => pass.id === detailsPassId);
   const [loggingSessionPass, setLoggingSessionPass] = useState<ClassPass | null>(null);
   const { theme, setTheme } = useTheme();
 
@@ -228,10 +230,10 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
                     if (pass.trackingType === 'usage_based') {
                       setLoggingSessionPass(pass);
                     } else {
-                      onCheckIn?.(passId);
+                      onCheckIn?.(passId, today());
                     }
                   }}
-                  onViewDetails={() => setDetailsPass(pass)}
+                  onViewDetails={() => setDetailsPassId(pass.id)}
                   onExtend={() => setExtendingPass(pass)}
                   onRenew={() => setRenewingPass(pass)}
                   onArchive={onArchive}
@@ -342,7 +344,13 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
       )}
 
       {/* Pass Details Modal */}
-      {detailsPass && <PassDetailsModal pass={detailsPass} onClose={() => setDetailsPass(null)} />}
+      {detailsPass && (
+        <PassDetailsModal
+          pass={detailsPass}
+          onClose={() => setDetailsPassId(null)}
+          onAddVisit={(visitedOn) => onCheckIn?.(detailsPass.id, visitedOn)}
+        />
+      )}
 
       {/* Log Session Modal */}
       <LogSessionModal

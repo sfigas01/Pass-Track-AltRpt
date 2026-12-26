@@ -12,7 +12,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CalendarIcon, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { DatePaidInput, today } from "./DatePaidInput";
+import { PastDateInput, today } from "./PastDateInput";
 import { type InsertClassPass } from "@shared/schema";
 
 interface AddPassModalProps {
@@ -256,7 +256,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
           {(trackingType === 'class_pack' || parseFloat(membershipFeeValue) > 0) && (
             <div className="space-y-2">
               <Label htmlFor="paidOn">Date Paid</Label>
-              <DatePaidInput id="paidOn" value={paidOn} onChange={(e) => setChosenPaidOn(e.target.value)} />
+              <PastDateInput data-testid="input-paid-on" id="paidOn" value={paidOn} onChange={(e) => setChosenPaidOn(e.target.value)} />
             </div>
           )}
 

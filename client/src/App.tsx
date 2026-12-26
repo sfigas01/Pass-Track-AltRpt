@@ -56,8 +56,8 @@ function AuthenticatedApp() {
 
   // Mutation for check-in (class packs)
   const checkInMutation = useMutation({
-    mutationFn: async (passId: string) => {
-      const response = await apiRequest('POST', `/api/class-passes/${passId}/check-in`);
+    mutationFn: async ({ passId, visitedOn }: { passId: string; visitedOn: string }) => {
+      const response = await apiRequest('POST', `/api/class-passes/${passId}/check-in`, { visitedOn });
       return response.json();
     },
     onSuccess: () => {
@@ -146,8 +146,8 @@ function AuthenticatedApp() {
     },
   });
 
-  const handleCheckIn = (passId: string) => {
-    checkInMutation.mutate(passId);
+  const handleCheckIn = (passId: string, visitedOn: string) => {
+    checkInMutation.mutate({ passId, visitedOn });
   };
 
   const handleLogSession = (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number }) => {

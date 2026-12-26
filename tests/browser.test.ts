@@ -18,7 +18,7 @@ let server: Server;
 let browser: Browser;
 
 beforeAll(async () => {
-  await pool.query("truncate users, class_passes, usage_sessions, class_bookings cascade");
+  await pool.query("truncate users, class_passes, usage_sessions cascade");
   await pool.query("insert into users (id, email) values ('ana', 'ana@example.com')");
 
   await build({ configFile: "vite.config.ts", logLevel: "error", build: { outDir: site } });
@@ -101,6 +101,10 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await details.getByRole("button", { name: "Close" }).click();
   await card("Sunrise Yoga").getByText("Details").click();
   await details.getByText("1 of 12").waitFor();
+  await field("input-visited-on").fill("2026-01-10");
+  await field("button-add-visit").click();
+  await details.getByText("Jan 10, 2026").waitFor();
+  await details.getByText("2 of 12").waitFor();
   await details.getByRole("button", { name: "Close" }).click();
 
   await card("Sunrise Yoga").locator("[data-testid^=button-archive]").click();

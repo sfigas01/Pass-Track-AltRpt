@@ -1,7 +1,7 @@
-import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type ClassBooking, type InsertClassBooking, type UsageSession, type InsertUsageSession, type Payment, users, classPasses, payments, classBookings, usageSessions } from "@shared/schema";
+import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, users, classPasses, payments, checkIns, usageSessions } from "@shared/schema";
 import { db } from "./db";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { eq, and, sum, count, sql } from "drizzle-orm";
+import { eq, and, gt, desc, sum, count, sql } from "drizzle-orm";
 
 export interface IStorage {
   // User operations - used by auth
@@ -15,14 +15,12 @@ export interface IStorage {
   extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined>;
   renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined>;
   getPayments(passId: string, userId: string): Promise<Payment[]>;
+  checkIn(id: string, userId: string, visitedOn: string): Promise<ClassPass | undefined>;
+  getCheckIns(passId: string, userId: string): Promise<CheckIn[]>;
   updateClassPass(id: string, userId: string, updates: Partial<ClassPass>): Promise<ClassPass | undefined>;
   deleteClassPass(id: string, userId: string): Promise<boolean>;
   archiveClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
   unarchiveClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
-  
-  getClassBooking(id: string): Promise<ClassBooking | undefined>;
-  getClassBookingsByPassId(passId: string): Promise<ClassBooking[]>;
-  createClassBooking(booking: InsertClassBooking): Promise<ClassBooking>;
   
   // Usage session operations - for usage-based tracking
   getUsageSessions(passId: string, userId: string): Promise<UsageSession[]>;
@@ -160,6 +158,35 @@ export class DatabaseStorage implements IStorage {
     return updatedPass || undefined;
   }
 
+  // Uses one class and stores the visit together. Returns undefined when no class is left to use.
+  async checkIn(id: string, userId: string, visitedOn: string): Promise<ClassPass | undefined> {
+    return db.transaction(async (tx) => {
+      const [pass] = await tx
+        .update(classPasses)
+        .set({ remainingClasses: sql`${classPasses.remainingClasses} - 1` })
+        .where(and(eq(classPasses.id, id), eq(classPasses.userId, userId), gt(classPasses.remainingClasses, 0)))
+        .returning();
+      if (pass) {
+        await tx.insert(checkIns).values({ passId: id, visitedOn });
+      }
+      return pass;
+    });
+  }
+
+  // Newest first
+  async getCheckIns(passId: string, userId: string): Promise<CheckIn[]> {
+    const pass = await this.getClassPass(passId, userId);
+    if (!pass) {
+      return [];
+    }
+
+    return await db
+      .select()
+      .from(checkIns)
+      .where(eq(checkIns.passId, passId))
+      .orderBy(desc(checkIns.visitedOn), desc(checkIns.createdAt));
+  }
+
   async deleteClassPass(id: string, userId: string): Promise<boolean> {
     const result = await db
       .delete(classPasses)
@@ -173,27 +200,6 @@ export class DatabaseStorage implements IStorage {
 
   async unarchiveClassPass(id: string, userId: string): Promise<ClassPass | undefined> {
     return this.updateClassPass(id, userId, { archived: false });
-  }
-
-  async getClassBooking(id: string): Promise<ClassBooking | undefined> {
-    const [booking] = await db.select().from(classBookings).where(eq(classBookings.id, id));
-    return booking || undefined;
-  }
-
-  async getClassBookingsByPassId(passId: string): Promise<ClassBooking[]> {
-    return await db.select().from(classBookings).where(eq(classBookings.passId, passId));
-  }
-
-  async createClassBooking(insertBooking: InsertClassBooking): Promise<ClassBooking> {
-    const [booking] = await db
-      .insert(classBookings)
-      .values({
-        ...insertBooking,
-        instructorName: insertBooking.instructorName ?? null,
-        checkedIn: new Date(),
-      })
-      .returning();
-    return booking;
   }
 
   // Usage session operations - for usage-based tracking

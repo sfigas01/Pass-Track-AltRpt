@@ -19,7 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
-import { DatePaidInput, today } from "./DatePaidInput";
+import { PastDateInput, today } from "./PastDateInput";
 import { type ClassPass } from "@shared/schema";
 
 const extendPassSchema = z.object({
@@ -134,7 +134,7 @@ export function ExtendPassModal({
                 <FormItem>
                   <FormLabel>Date Paid</FormLabel>
                   <FormControl>
-                    <DatePaidInput {...field} />
+                    <PastDateInput data-testid="input-paid-on" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
