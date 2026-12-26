@@ -12,12 +12,13 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CalendarIcon, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { DatePaidInput, today } from "./DatePaidInput";
 import { type InsertClassPass } from "@shared/schema";
 
 interface AddPassModalProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  onSubmit?: (data: InsertClassPass & { purchaseDate: Date }) => void;
+  onSubmit?: (data: InsertClassPass & { paidOn: string }) => void;
   children?: React.ReactNode;
 }
 
@@ -31,6 +32,8 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
   const [costDisplayValue, setCostDisplayValue] = useState('');
   const [membershipFeeValue, setMembershipFeeValue] = useState('');
   const [costPerUnitValue, setCostPerUnitValue] = useState('');
+  const [chosenPaidOn, setChosenPaidOn] = useState<string>();
+  const paidOn = chosenPaidOn ?? today();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +57,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
         cost: costInCents,
         notes: formData.notes || undefined,
         expirationDate: doesNotExpire ? undefined : expirationDate,
-        purchaseDate: new Date(),
+        paidOn,
       };
     } else {
       // Usage-based tracking
@@ -78,7 +81,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
         cost: membershipFeeCents, // Store membership fee in cost field (can be 0)
         notes: formData.notes || undefined,
         expirationDate: doesNotExpire ? undefined : expirationDate,
-        purchaseDate: new Date(),
+        paidOn,
       };
     }
 
@@ -91,6 +94,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
     setCostDisplayValue('');
     setMembershipFeeValue('');
     setCostPerUnitValue('');
+    setChosenPaidOn(undefined);
     setTrackingType('class_pack');
     onOpenChange?.(false);
   };
@@ -247,6 +251,13 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
                 </div>
               )}
             </>
+          )}
+
+          {(trackingType === 'class_pack' || parseFloat(membershipFeeValue) > 0) && (
+            <div className="space-y-2">
+              <Label htmlFor="paidOn">Date Paid</Label>
+              <DatePaidInput id="paidOn" value={paidOn} onChange={(e) => setChosenPaidOn(e.target.value)} />
+            </div>
           )}
 
           <div className="space-y-2">

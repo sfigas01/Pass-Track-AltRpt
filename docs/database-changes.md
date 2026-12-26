@@ -20,7 +20,20 @@ The database structure is recorded as numbered SQL files in `migrations/`. Nothi
 3. **Apply it for real**: `DATABASE_URL="$LIVE_DB" npm run db:migrate`.
 4. Merge the code that needs the change, then check the app.
 
+If step 4 happens before step 3, the new version fails its `/health` check and Railway keeps the previous version running. Apply the migration, then redeploy.
+
 Migrations should only add to the database, so the version of the app that is already running keeps working between steps 3 and 4.
+
+## The payments migration
+
+`0001_payments.sql` adds the `payments` table and gives each existing pass one payment for its full cost, on its purchase date in Toronto. Past extensions were never dated, so they are included in that first payment.
+
+Don't add or extend passes between steps 3 and 4 this time: the old version of the app doesn't record payments. Afterwards, this should return no rows:
+
+```sql
+select id from class_passes c
+where cost <> (select coalesce(sum(amount), 0) from payments where pass_id = c.id);
+```
 
 ## The first migration
 

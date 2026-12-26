@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Calendar, MapPin, Users, Clock, Plus, Archive, DollarSign } from "lucide-react";
 import { type ClassPass } from "@shared/schema";
+import { canRenew } from "@shared/spending";
 import { differenceInDays, format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 
@@ -12,10 +13,11 @@ interface PassCardProps {
   onCheckIn?: (id: string) => void;
   onViewDetails?: (id: string) => void;
   onExtend?: (id: string) => void;
+  onRenew?: (id: string) => void;
   onArchive?: (id: string) => void;
 }
 
-export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onArchive }: PassCardProps) {
+export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, onArchive }: PassCardProps) {
   const isUsageBased = pass.trackingType === 'usage_based';
   const usagePercentage = isUsageBased ? 0 : ((pass.totalClasses! - pass.remainingClasses!) / pass.totalClasses!) * 100;
   const daysUntilExpiry = pass.expirationDate ? differenceInDays(new Date(pass.expirationDate), new Date()) : null;
@@ -126,7 +128,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onArchive }
         </div>
 
         {/* Actions */}
-        <div className="flex gap-2 pt-1">
+        <div className="flex gap-1.5 pt-1 [&>button]:px-2">
           {isUsageBased ? (
             <>
               <Button
@@ -138,6 +140,16 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onArchive }
                 <Plus className="w-3 h-3 mr-1" />
                 Log Session
               </Button>
+              {canRenew(pass) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onRenew?.(pass.id)}
+                  data-testid={`button-renew-${pass.id}`}
+                >
+                  Renew
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"

@@ -38,7 +38,7 @@ function AuthenticatedApp() {
 
   // Mutation for adding a new pass
   const addPassMutation = useMutation({
-    mutationFn: async (data: InsertClassPass & { purchaseDate: Date }) => {
+    mutationFn: async (data: InsertClassPass & { paidOn: string }) => {
       const response = await apiRequest('POST', '/api/class-passes', data);
       return response.json();
     },
@@ -94,7 +94,7 @@ function AuthenticatedApp() {
 
   // Mutation for extending a pass
   const extendPassMutation = useMutation({
-    mutationFn: async ({ passId, data }: { passId: string; data: { additionalClasses: number; additionalCost: number } }) => {
+    mutationFn: async ({ passId, data }: { passId: string; data: { additionalClasses: number; additionalCost: number; paidOn: string } }) => {
       const response = await apiRequest('POST', `/api/class-passes/${passId}/extend`, data);
       return response.json();
     },
@@ -107,6 +107,24 @@ function AuthenticatedApp() {
     },
     onError: (error: Error) => {
       handleError(error, "Failed to extend pass");
+    },
+  });
+
+  // Mutation for renewing a membership
+  const renewMutation = useMutation({
+    mutationFn: async ({ passId, data }: { passId: string; data: { amount: number; paidOn: string } }) => {
+      const response = await apiRequest('POST', `/api/class-passes/${passId}/renew`, data);
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/class-passes'] });
+      toast({
+        title: "Membership Renewed",
+        description: "Your renewal payment has been recorded.",
+      });
+    },
+    onError: (error: Error) => {
+      handleError(error, "Failed to renew membership");
     },
   });
 
@@ -136,12 +154,16 @@ function AuthenticatedApp() {
     logSessionMutation.mutate(data);
   };
 
-  const handleAddPass = (data: InsertClassPass & { purchaseDate: Date }) => {
+  const handleAddPass = (data: InsertClassPass & { paidOn: string }) => {
     addPassMutation.mutate(data);
   };
 
-  const handleExtendPass = (passId: string, data: { additionalClasses: number; additionalCost: number }) => {
+  const handleExtendPass = (passId: string, data: { additionalClasses: number; additionalCost: number; paidOn: string }) => {
     extendPassMutation.mutate({ passId, data });
+  };
+
+  const handleRenew = (passId: string, data: { amount: number; paidOn: string }) => {
+    renewMutation.mutate({ passId, data });
   };
 
   const handleArchive = (passId: string) => {
@@ -155,6 +177,7 @@ function AuthenticatedApp() {
       onLogSession={handleLogSession}
       onAddPass={handleAddPass}
       onExtendPass={handleExtendPass}
+      onRenew={handleRenew}
       onArchive={handleArchive}
     />
   );

@@ -37,7 +37,7 @@ afterAll(async () => {
   rmSync(site, { recursive: true });
 });
 
-test("add a pass, check in, log a session, open details and archive on a phone-sized screen", async () => {
+test("add, check in, extend, log a session, renew, open details and archive on a phone-sized screen", async () => {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     extraHTTPHeaders: { "x-test-user": "ana" },
@@ -59,12 +59,21 @@ test("add a pass, check in, log a session, open details and archive on a phone-s
   await card("Sunrise Yoga").getByText("Check In").click();
   await card("Sunrise Yoga").getByText("7 classes left").waitFor();
 
+  await card("Sunrise Yoga").getByText("Extend").click();
+  await field("input-additional-classes").fill("4");
+  await field("input-additional-cost").fill("50");
+  await field("input-paid-on").fill("2026-01-05");
+  await field("button-submit-extend").click();
+  await card("Sunrise Yoga").getByText("$150.00").waitFor();
+
   await field("button-add-pass").click();
   await field("tab-usage-based").click();
   await field("input-studio-name").fill("Golf Simulator");
   await field("select-unit-type").click();
   await page.getByRole("option", { name: "Hours" }).click();
   await field("input-cost-per-unit").fill("50");
+  await field("input-membership-fee").fill("80");
+  await field("input-paid-on").fill("2025-11-10");
   await field("checkbox-does-not-expire").click();
   await field("button-save-pass").click();
   await card("Golf Simulator").getByText("Log Session").click();
@@ -72,14 +81,27 @@ test("add a pass, check in, log a session, open details and archive on a phone-s
   await field("button-save-session").click();
   await card("Golf Simulator").getByText("$100.00").waitFor();
 
+  await card("Golf Simulator").getByText("Renew").click();
+  await field("input-renew-amount").fill("90");
+  await field("input-paid-on").fill("2026-02-01");
+  await field("button-submit-renew").click();
+  await card("Golf Simulator").getByText("Membership: $90.00").waitFor();
+
+  const { rows } = await pool.query("select kind, amount, paid_on::text from payments where paid_on < '2026-03-01' order by paid_on");
+  expect(rows).toEqual([
+    { kind: "purchase", amount: 8000, paid_on: "2025-11-10" },
+    { kind: "extension", amount: 5000, paid_on: "2026-01-05" },
+    { kind: "renewal", amount: 9000, paid_on: "2026-02-01" },
+  ]);
+
   const details = field("modal-pass-details");
   await card("Golf Simulator").getByText("Details").click();
   await details.getByText("2 hours at $50.00").waitFor();
   await details.getByText("$50.00 per hour", { exact: true }).waitFor();
-  await page.keyboard.press("Escape");
+  await details.getByRole("button", { name: "Close" }).click();
   await card("Sunrise Yoga").getByText("Details").click();
-  await details.getByText("1 of 8").waitFor();
-  await page.keyboard.press("Escape");
+  await details.getByText("1 of 12").waitFor();
+  await details.getByRole("button", { name: "Close" }).click();
 
   await card("Sunrise Yoga").locator("[data-testid^=button-archive]").click();
   await card("Sunrise Yoga").waitFor({ state: "detached" });

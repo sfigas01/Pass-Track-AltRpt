@@ -1,17 +1,25 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { pool } from "./db";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema } from "@shared/schema";
+import { isDatabaseUpToDate } from "./health";
+import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, paidOnSchema } from "@shared/schema";
+import { canRenew } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
 
+// The app always sends the date; this only covers requests that leave it out.
+const paidOnOrToday = paidOnSchema.default(() => new Date().toISOString().slice(0, 10));
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Health check for the hosting platform - registered before auth so it needs no session.
+  // Railway keeps the previous version running when a new one fails this.
   app.get("/health", async (_req, res) => {
     try {
-      await pool.query("select 1");
-      res.json({ status: "ok" });
+      if (await isDatabaseUpToDate()) {
+        res.json({ status: "ok" });
+      } else {
+        res.status(503).json({ status: "database needs a migration" });
+      }
     } catch {
       res.status(503).json({ status: "database unavailable" });
     }
@@ -75,7 +83,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const newPass = await storage.createClassPass({
         ...passData,
         userId,
-        purchaseDate: req.body.purchaseDate ? new Date(req.body.purchaseDate) : new Date()
+        paidOn: paidOnOrToday.parse(req.body.paidOn),
       });
       
       res.status(201).json(newPass);
@@ -163,10 +171,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const extendSchema = z.object({
         additionalClasses: z.number().min(1).max(50),
-        additionalCost: z.number().min(0)
+        additionalCost: z.number().min(0),
+        paidOn: paidOnOrToday,
       });
 
-      const { additionalClasses, additionalCost } = extendSchema.parse(req.body);
+      const { additionalClasses, additionalCost, paidOn } = extendSchema.parse(req.body);
 
       const pass = await storage.getClassPass(req.params.id, userId);
       if (!pass) {
@@ -177,10 +186,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "This endpoint is only for class packs" });
       }
 
-      const updatedPass = await storage.updateClassPass(req.params.id, userId, {
-        totalClasses: (pass.totalClasses || 0) + additionalClasses,
-        remainingClasses: (pass.remainingClasses || 0) + additionalClasses,
-        cost: pass.cost + Math.round(additionalCost * 100) // Convert dollars to cents
+      const updatedPass = await storage.extendClassPass(req.params.id, userId, {
+        classes: additionalClasses,
+        amount: Math.round(additionalCost * 100), // Convert dollars to cents
+        paidOn,
       });
 
       res.json(updatedPass);
@@ -190,6 +199,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Invalid input data", errors: error.errors });
       }
       res.status(500).json({ message: "Failed to extend class pass" });
+    }
+  });
+
+  // POST /api/class-passes/:id/renew - Record a membership renewal
+  app.post("/api/class-passes/:id/renew", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const renewal = z.object({
+        amount: z.number().int().positive(), // in cents
+        paidOn: paidOnOrToday,
+      }).parse(req.body);
+
+      const pass = await storage.getClassPass(req.params.id, userId);
+      if (!pass) {
+        return res.status(404).json({ message: "Class pass not found" });
+      }
+
+      if (!canRenew(pass)) {
+        return res.status(400).json({ message: "This pass has no membership to renew" });
+      }
+
+      res.json(await storage.renewMembership(req.params.id, userId, renewal));
+    } catch (error) {
+      console.error("Error renewing membership");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to renew membership" });
+    }
+  });
+
+  // GET /api/class-passes/:id/payments - Every payment made for a pass, oldest first
+  app.get("/api/class-passes/:id/payments", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      res.json(await storage.getPayments(req.params.id, userId));
+    } catch (error) {
+      console.error("Error fetching payments");
+      res.status(500).json({ message: "Failed to fetch payments" });
     }
   });
 

@@ -65,6 +65,62 @@ test("extending adds classes and converts dollars to cents", async () => {
   expect(body).toMatchObject({ totalClasses: 7, remainingClasses: 6, cost: 22999 });
 });
 
+test("a November purchase and a January extension count in different years", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...classPack, paidOn: "2025-11-10" });
+  expect(pass.purchaseDate).toBe("2025-11-10T12:00:00.000Z");
+  await call("POST", `/class-passes/${pass.id}/extend`, { additionalClasses: 5, additionalCost: 50, paidOn: "2026-01-05" });
+
+  const { body: payments } = await call("GET", `/class-passes/${pass.id}/payments`);
+  expect(payments).toMatchObject([
+    { kind: "purchase", amount: 18000, paidOn: "2025-11-10" },
+    { kind: "extension", amount: 5000, paidOn: "2026-01-05" },
+  ]);
+  expect((await call("GET", `/class-passes/${pass.id}`)).body.cost).toBe(23000);
+});
+
+test("renewing a membership adds a payment and updates the fee", async () => {
+  const membership = { ...golf, cost: 10000, membershipFee: 10000, membershipPeriod: "yearly", paidOn: "2024-11-01" };
+  const { body: pass } = await call("POST", "/class-passes", membership);
+  const { body } = await call("POST", `/class-passes/${pass.id}/renew`, { amount: 12000, paidOn: "2025-11-01" });
+  expect(body).toMatchObject({ membershipFee: 12000, cost: 22000 });
+  expect((await call("GET", `/class-passes/${pass.id}/payments`)).body).toMatchObject([
+    { kind: "purchase", amount: 10000, paidOn: "2024-11-01" },
+    { kind: "renewal", amount: 12000, paidOn: "2025-11-01" },
+  ]);
+
+  const { body: noMembership } = await call("POST", "/class-passes", golf);
+  expect((await call("POST", `/class-passes/${noMembership.id}/renew`, { amount: 100 })).status).toBe(400);
+});
+
+test("a payment with no date counts today, and impossible dates are refused", async () => {
+  const { body: pass } = await call("POST", "/class-passes", classPack);
+  const { body: payments } = await call("GET", `/class-passes/${pass.id}/payments`);
+  expect(payments).toMatchObject([{ paidOn: new Date().toISOString().slice(0, 10) }]);
+
+  for (const paidOn of ["2025-02-30", "0025-11-10", "2999-01-01", "yesterday"]) {
+    expect((await call("POST", "/class-passes", { ...classPack, paidOn })).status, paidOn).toBe(400);
+  }
+});
+
+test("nothing is recorded as a payment when nothing was paid", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...classPack, cost: 0 });
+  await call("POST", `/class-passes/${pass.id}/extend`, { additionalClasses: 1, additionalCost: 0 });
+  expect((await call("GET", `/class-passes/${pass.id}/payments`)).body).toEqual([]);
+});
+
+test("a pass's cost always matches its payments", async () => {
+  const { body: pass } = await call("POST", "/class-passes", classPack);
+  await call("PUT", `/class-passes/${pass.id}`, { cost: 1, notes: "edited" });
+  await Promise.all(Array.from({ length: 5 }, () =>
+    call("POST", `/class-passes/${pass.id}/extend`, { additionalClasses: 1, additionalCost: 10 })));
+
+  const { body } = await call("GET", `/class-passes/${pass.id}`);
+  expect(body).toMatchObject({ cost: 23000, totalClasses: 7, remainingClasses: 7, notes: "edited" });
+  const { body: payments } = await call("GET", `/class-passes/${pass.id}/payments`);
+  expect(payments).toHaveLength(6);
+  expect(payments.reduce((sum: number, p: any) => sum + p.amount, 0)).toBe(23000);
+});
+
 test("a session costs units times rate, rounded to the cent", async () => {
   const { body: pass } = await call("POST", "/class-passes", golf);
   const { status, body } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1.5 });
@@ -94,6 +150,8 @@ test("nobody can see or change someone else's pass", async () => {
   const { body: pass } = await call("POST", "/class-passes", classPack);
   expect((await call("GET", "/class-passes", undefined, "ben")).body).toEqual([]);
   expect((await call("POST", `/class-passes/${pass.id}/check-in`, undefined, "ben")).status).toBe(404);
+  expect((await call("POST", `/class-passes/${pass.id}/extend`, { additionalClasses: 1, additionalCost: 1 }, "ben")).status).toBe(404);
+  expect((await call("GET", `/class-passes/${pass.id}/payments`, undefined, "ben")).body).toEqual([]);
   expect((await call("DELETE", `/class-passes/${pass.id}`, undefined, "ben")).status).toBe(404);
   expect((await call("GET", "/class-passes", undefined, null)).status).toBe(401);
 });

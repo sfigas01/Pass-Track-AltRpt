@@ -8,6 +8,13 @@
       "when": 1798319913112,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798320175746,
+      "tag": "0001_payments",
+      "breakpoints": true
     }
   ]
 }

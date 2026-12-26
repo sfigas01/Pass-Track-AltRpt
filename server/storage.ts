@@ -1,6 +1,7 @@
-import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type ClassBooking, type InsertClassBooking, type UsageSession, type InsertUsageSession, users, classPasses, classBookings, usageSessions } from "@shared/schema";
+import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type ClassBooking, type InsertClassBooking, type UsageSession, type InsertUsageSession, type Payment, users, classPasses, payments, classBookings, usageSessions } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, sum, count } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { eq, and, sum, count, sql } from "drizzle-orm";
 
 export interface IStorage {
   // User operations - used by auth
@@ -10,7 +11,10 @@ export interface IStorage {
   // Class pass operations - now filtered by userId for security
   getClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
   getAllClassPasses(userId: string): Promise<ClassPass[]>;
-  createClassPass(pass: InsertClassPass & { purchaseDate: Date; userId: string }): Promise<ClassPass>;
+  createClassPass(pass: InsertClassPass & { paidOn: string; userId: string }): Promise<ClassPass>;
+  extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined>;
+  renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined>;
+  getPayments(passId: string, userId: string): Promise<Payment[]>;
   updateClassPass(id: string, userId: string, updates: Partial<ClassPass>): Promise<ClassPass | undefined>;
   deleteClassPass(id: string, userId: string): Promise<boolean>;
   archiveClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
@@ -64,13 +68,13 @@ export class DatabaseStorage implements IStorage {
       .orderBy(classPasses.purchaseDate);
   }
 
-  async createClassPass(insertPass: InsertClassPass & { purchaseDate: Date; userId: string }): Promise<ClassPass> {
+  async createClassPass(insertPass: InsertClassPass & { paidOn: string; userId: string }): Promise<ClassPass> {
     // Handle both class pack and usage-based tracking types
     const baseValues = {
       userId: insertPass.userId,
       studioName: insertPass.studioName,
       trackingType: insertPass.trackingType,
-      purchaseDate: insertPass.purchaseDate,
+      purchaseDate: new Date(`${insertPass.paidOn}T12:00:00Z`), // midday, so it is the same day in Toronto
       expirationDate: insertPass.expirationDate,
       cost: insertPass.cost,
       notes: insertPass.notes || null,
@@ -94,11 +98,57 @@ export class DatabaseStorage implements IStorage {
       };
     }
 
-    const [pass] = await db
-      .insert(classPasses)
-      .values(values)
-      .returning();
-    return pass;
+    return db.transaction(async (tx) => {
+      const [pass] = await tx.insert(classPasses).values(values).returning();
+      if (pass.cost > 0) {
+        await tx.insert(payments).values({ passId: pass.id, kind: 'purchase', amount: pass.cost, paidOn: insertPass.paidOn });
+      }
+      return pass;
+    });
+  }
+
+  async extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined> {
+    return this.recordPayment(id, userId, { kind: 'extension', amount: extension.amount, paidOn: extension.paidOn }, {
+      totalClasses: sql`coalesce(${classPasses.totalClasses}, 0) + ${extension.classes}`,
+      remainingClasses: sql`coalesce(${classPasses.remainingClasses}, 0) + ${extension.classes}`,
+    });
+  }
+
+  async renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined> {
+    return this.recordPayment(id, userId, { kind: 'renewal', ...renewal }, { membershipFee: renewal.amount });
+  }
+
+  // Changes the pass and stores the payment together, so the pass's cost always matches its payments.
+  private async recordPayment(
+    passId: string,
+    userId: string,
+    payment: Pick<Payment, 'kind' | 'amount' | 'paidOn'>,
+    passChanges: PgUpdateSetSource<typeof classPasses>,
+  ): Promise<ClassPass | undefined> {
+    return db.transaction(async (tx) => {
+      const [pass] = await tx
+        .update(classPasses)
+        .set({ ...passChanges, cost: sql`${classPasses.cost} + ${payment.amount}` })
+        .where(and(eq(classPasses.id, passId), eq(classPasses.userId, userId)))
+        .returning();
+      if (pass && payment.amount > 0) {
+        await tx.insert(payments).values({ passId, ...payment });
+      }
+      return pass;
+    });
+  }
+
+  async getPayments(passId: string, userId: string): Promise<Payment[]> {
+    const pass = await this.getClassPass(passId, userId);
+    if (!pass) {
+      return [];
+    }
+
+    return await db
+      .select()
+      .from(payments)
+      .where(eq(payments.passId, passId))
+      .orderBy(payments.paidOn, payments.createdAt);
   }
 
   async updateClassPass(id: string, userId: string, updates: Partial<ClassPass>): Promise<ClassPass | undefined> {
