@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, index, jsonb, doublePrecision } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, index, jsonb, doublePrecision, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -43,10 +43,24 @@ export const classPasses = pgTable("class_passes", {
   
   purchaseDate: timestamp("purchase_date").notNull(),
   expirationDate: timestamp("expiration_date"),
-  cost: integer("cost").notNull(), // cost in cents (for class packs) or membership fee (for usage-based)
+  cost: integer("cost").notNull(), // total paid for this pass in cents; always equals the sum of its payments
   notes: text("notes"),
   archived: boolean("archived").notNull().default(false),
 });
+
+// Money paid for a pass, one row per payment. Pay-per-use sessions keep their own dates and costs.
+export const payments = pgTable(
+  "payments",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    passId: varchar("pass_id").notNull().references(() => classPasses.id, { onDelete: 'cascade' }),
+    kind: text("kind").$type<'purchase' | 'extension' | 'renewal'>().notNull(),
+    amount: integer("amount").notNull(), // in cents
+    paidOn: date("paid_on").notNull(), // calendar day as YYYY-MM-DD, so it can't shift with the time zone
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("payments_pass_id_idx").on(table.passId)],
+);
 
 export const classBookings = pgTable("class_bookings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -98,14 +112,22 @@ export const insertClassPassSchema = z.discriminatedUnion('trackingType', [
   usageBasedFields,
 ]);
 
-// Schema for updating class passes - only allow specific fields
+const EARLIEST_PAID_ON = "2000-01-01";
+
+// Allows tomorrow in UTC, because it can already be "today" east of the server.
+export const paidOnSchema = z.string().date().refine(
+  (day) => day >= EARLIEST_PAID_ON && day <= new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+  "Date paid must be between 2000 and today",
+);
+
+// Schema for updating class passes - only allow specific fields.
+// Cost is left out because it only changes through payments.
 export const updateClassPassSchema = z.object({
   studioName: z.string().min(1).max(100).optional(),
   expirationDate: z.date().optional(),
   notes: z.string().optional(),
   remainingClasses: z.number().min(0).max(999).optional(),
   totalClasses: z.number().min(1).max(999).optional(),
-  cost: z.number().min(0).optional(),
   archived: z.boolean().optional(),
 });
 
@@ -133,6 +155,7 @@ export type UpsertUser = typeof users.$inferInsert;
 export type ClassPass = typeof classPasses.$inferSelect;
 export type InsertClassPass = z.infer<typeof insertClassPassSchema>;
 export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
+export type Payment = typeof payments.$inferSelect;
 export type ClassBooking = typeof classBookings.$inferSelect;
 export type InsertClassBooking = z.infer<typeof insertClassBookingSchema>;
 export type UsageSession = typeof usageSessions.$inferSelect;

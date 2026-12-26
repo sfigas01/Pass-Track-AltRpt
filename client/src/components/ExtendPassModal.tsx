@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -19,11 +19,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
+import { DatePaidInput, today } from "./DatePaidInput";
 import { type ClassPass } from "@shared/schema";
 
 const extendPassSchema = z.object({
   additionalClasses: z.coerce.number().min(1, "Must add at least 1 class").max(50, "Cannot add more than 50 classes"),
   additionalCost: z.coerce.number().min(0, "Cost cannot be negative"),
+  paidOn: z.string().min(1, "Pick the date you paid"),
 });
 
 type ExtendPassForm = z.infer<typeof extendPassSchema>;
@@ -48,14 +50,19 @@ export function ExtendPassModal({
     defaultValues: {
       additionalClasses: 1,
       additionalCost: 0,
+      paidOn: today(),
     },
   });
+
+  // This dialog stays mounted, so "today" has to be refreshed each time it opens.
+  useEffect(() => {
+    if (open) form.reset({ additionalClasses: 1, additionalCost: 0, paidOn: today() });
+  }, [open, form]);
 
   const handleSubmit = async (data: ExtendPassForm) => {
     setIsSubmitting(true);
     try {
       await onSubmit(data);
-      form.reset();
       onOpenChange(false);
     } catch (error) {
       console.error("Failed to extend pass:", error);
@@ -114,6 +121,20 @@ export function ExtendPassModal({
                       {...field}
                       data-testid="input-additional-cost"
                     />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="paidOn"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Date Paid</FormLabel>
+                  <FormControl>
+                    <DatePaidInput {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
