@@ -14,6 +14,18 @@ Runs on [Railway](https://railway.com) as a single Node service with Railway Pos
 ```bash
 cp .env.example .env     # fill in the values
 npm install
-npm run db:push          # create tables in your local database
+npm run db:migrate       # create tables in your local database
 npm run dev              # http://localhost:5000
 ```
+
+## Checks
+
+Tests need an empty local Postgres database whose name ends in `_test`. They clear it on every run.
+
+```bash
+createdb passtrack_test
+export TEST_DATABASE_URL=postgres://user:password@localhost:5432/passtrack_test
+npm run check && npm test && npm run build
+```
+
+GitHub runs the same checks on every pull request. To change the database structure, see `docs/database-changes.md`.

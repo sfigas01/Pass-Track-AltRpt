@@ -90,7 +90,7 @@ Preferred communication style: Simple, everyday language.
 # Hosting & Operations
 - **Host**: Railway, one always-on service that serves the API and built frontend on `$PORT`
 - **Config**: `railway.json` (build/start commands, `/health` healthcheck); env vars documented in `.env.example`
-- **Schema changes**: `npm run db:push` (drizzle-kit) run deliberately against the target database; nothing migrates automatically on deploy
+- **Schema changes**: versioned SQL files in `migrations/`, applied deliberately with `npm run db:migrate`; nothing migrates automatically on deploy. See `docs/database-changes.md`
 - **Runbook**: `docs/railway-migration.md`
 
 # External Dependencies
@@ -123,6 +123,7 @@ Preferred communication style: Simple, everyday language.
 - **drizzle-zod**: Integration between Drizzle and Zod schemas
 
 ## Development Tools
+- **vitest**: API and calculation tests, run against a real Postgres test database
 - **tsx**: TypeScript execution for development
 - **esbuild**: Fast JavaScript bundler for production builds
 - **drizzle-kit**: Database migration and schema management

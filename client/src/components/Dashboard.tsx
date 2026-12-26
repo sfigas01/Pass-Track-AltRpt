@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Search, Filter, Moon, Sun, DollarSign, Plus, LogOut } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 import { type ClassPass, type InsertClassPass } from "@shared/schema";
+import { totalPassCost } from "@shared/spending";
 import { useTheme } from "./ThemeProvider";
 
 interface DashboardProps {
@@ -95,7 +96,7 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onViewDetails,
   // Calculate usage analytics (exclude archived passes)
   const usageAnalytics = useMemo(() => {
     const activePasses = passes.filter(p => !p.archived);
-    const totalSpent = activePasses.reduce((sum, pass) => sum + pass.cost, 0);
+    const totalSpent = totalPassCost(passes);
     
     const usageByStudio = activePasses.reduce((acc, pass) => {
       if (!acc[pass.studioName]) {
