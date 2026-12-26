@@ -30,6 +30,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Blocks the merge on critical warnings in packages the live app uses.
+      - run: npm audit --omit=dev --audit-level=critical
       - run: npm run check
       - run: npm test
       - run: npm run build

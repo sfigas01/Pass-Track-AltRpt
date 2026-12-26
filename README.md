@@ -20,7 +20,7 @@ npm run dev              # http://localhost:5000
 
 ## Checks
 
-Tests need an empty local Postgres database whose name ends in `_test`. They clear it on every run.
+Tests need an empty local Postgres database whose name ends in `_test`. They clear it on every run. The browser test also needs Google Chrome.
 
 ```bash
 createdb passtrack_test

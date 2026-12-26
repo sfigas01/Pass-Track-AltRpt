@@ -3,16 +3,7 @@ import type { AddressInfo } from "net";
 import express from "express";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
-// Sign-in goes through Google, so tests name the user in a header instead.
-vi.mock("../server/auth", () => ({
-  setupAuth: async () => {},
-  isAuthenticated: (req: any, res: any, next: any) => {
-    const sub = req.headers["x-test-user"];
-    if (!sub) return res.status(401).json({ message: "Unauthorized" });
-    req.user = { claims: { sub } };
-    next();
-  },
-}));
+vi.mock("../server/auth", () => import("./fake-auth"));
 
 import { pool } from "../server/db";
 import { registerRoutes } from "../server/routes";
