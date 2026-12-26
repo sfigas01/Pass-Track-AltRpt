@@ -37,7 +37,7 @@ afterAll(async () => {
   rmSync(site, { recursive: true });
 });
 
-test("add a pass, check in, log a session and archive on a phone-sized screen", async () => {
+test("add a pass, check in, log a session, open details and archive on a phone-sized screen", async () => {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     extraHTTPHeaders: { "x-test-user": "ana" },
@@ -71,6 +71,15 @@ test("add a pass, check in, log a session and archive on a phone-sized screen", 
   await field("input-units-used").fill("2");
   await field("button-save-session").click();
   await card("Golf Simulator").getByText("$100.00").waitFor();
+
+  const details = field("modal-pass-details");
+  await card("Golf Simulator").getByText("Details").click();
+  await details.getByText("2 hours at $50.00").waitFor();
+  await details.getByText("$50.00 per hour", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await card("Sunrise Yoga").getByText("Details").click();
+  await details.getByText("1 of 8").waitFor();
+  await page.keyboard.press("Escape");
 
   await card("Sunrise Yoga").locator("[data-testid^=button-archive]").click();
   await card("Sunrise Yoga").waitFor({ state: "detached" });

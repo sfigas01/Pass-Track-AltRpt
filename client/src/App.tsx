@@ -136,10 +136,6 @@ function AuthenticatedApp() {
     logSessionMutation.mutate(data);
   };
 
-  const handleViewDetails = (passId: string) => {
-    console.log('View details for pass:', passId);
-  };
-
   const handleAddPass = (data: InsertClassPass & { purchaseDate: Date }) => {
     addPassMutation.mutate(data);
   };
@@ -157,7 +153,6 @@ function AuthenticatedApp() {
       passes={passes}
       onCheckIn={handleCheckIn}
       onLogSession={handleLogSession}
-      onViewDetails={handleViewDetails}
       onAddPass={handleAddPass}
       onExtendPass={handleExtendPass}
       onArchive={handleArchive}
