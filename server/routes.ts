@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { pool } from "./db";
+import { isDatabaseUpToDate } from "./health";
 import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, paidOnSchema } from "@shared/schema";
 import { canRenew } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
@@ -12,10 +12,14 @@ const paidOnOrToday = paidOnSchema.default(() => new Date().toISOString().slice(
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Health check for the hosting platform - registered before auth so it needs no session.
+  // Railway keeps the previous version running when a new one fails this.
   app.get("/health", async (_req, res) => {
     try {
-      await pool.query("select 1");
-      res.json({ status: "ok" });
+      if (await isDatabaseUpToDate()) {
+        res.json({ status: "ok" });
+      } else {
+        res.status(503).json({ status: "database needs a migration" });
+      }
     } catch {
       res.status(503).json({ status: "database unavailable" });
     }
