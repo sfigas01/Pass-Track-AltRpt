@@ -3,6 +3,8 @@ dist
 .DS_Store
 server/public
 vite.config.ts.*
-*.tar.gz.env
+*.tar.gz
+*.dump
+.env
 .env.*
 !.env.example

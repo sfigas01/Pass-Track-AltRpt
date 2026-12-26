@@ -82,7 +82,7 @@ Log in on the Railway URL. You should see your existing passes. If you see an em
 If you don't need the Replit data, create the tables directly:
 
 ```bash
-DATABASE_URL="$RAILWAY_DB" npm run db:push
+DATABASE_URL="$RAILWAY_DB" npm run db:migrate
 ```
 
 ## 4. Verify

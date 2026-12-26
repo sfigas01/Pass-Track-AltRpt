@@ -66,15 +66,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.claims.sub;
       
-      console.log("[DEBUG] Received request body:", JSON.stringify(req.body, null, 2));
-      
       // Validate input with schema
       const passData = insertClassPassSchema.parse({
         ...req.body,
         expirationDate: req.body.expirationDate ? new Date(req.body.expirationDate) : undefined
       });
-
-      console.log("[DEBUG] Validated passData:", JSON.stringify(passData, null, 2));
 
       const newPass = await storage.createClassPass({
         ...passData,
@@ -82,12 +78,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         purchaseDate: req.body.purchaseDate ? new Date(req.body.purchaseDate) : new Date()
       });
       
-      console.log("[DEBUG] Created pass:", newPass.id);
       res.status(201).json(newPass);
     } catch (error) {
-      console.error("Error creating class pass:", error);
+      console.error("Error creating class pass");
       if (error instanceof z.ZodError) {
-        console.error("[DEBUG] Validation errors:", error.errors);
         return res.status(400).json({ message: "Invalid input data", errors: error.errors });
       }
       res.status(500).json({ message: "Failed to create class pass" });
@@ -240,8 +234,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.claims.sub;
       
-      console.log("[DEBUG] Creating usage session:", JSON.stringify(req.body, null, 2));
-      
       // Validate input with schema
       const sessionData = insertUsageSessionSchema.parse({
         ...req.body,
@@ -270,12 +262,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       );
       
-      console.log("[DEBUG] Created session:", newSession.id);
       res.status(201).json(newSession);
     } catch (error) {
-      console.error("Error creating usage session:", error);
+      console.error("Error creating usage session");
       if (error instanceof z.ZodError) {
-        console.error("[DEBUG] Validation errors:", error.errors);
         return res.status(400).json({ message: "Invalid input data", errors: error.errors });
       }
       res.status(500).json({ message: "Failed to create usage session" });
