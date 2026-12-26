@@ -98,10 +98,10 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await card("Golf Simulator").getByText("Details").click();
   await details.getByText("2 hours at $50.00").waitFor();
   await details.getByText("$50.00 per hour", { exact: true }).waitFor();
-  await page.keyboard.press("Escape");
+  await details.getByRole("button", { name: "Close" }).click();
   await card("Sunrise Yoga").getByText("Details").click();
   await details.getByText("1 of 12").waitFor();
-  await page.keyboard.press("Escape");
+  await details.getByRole("button", { name: "Close" }).click();
 
   await card("Sunrise Yoga").locator("[data-testid^=button-archive]").click();
   await card("Sunrise Yoga").waitFor({ state: "detached" });
