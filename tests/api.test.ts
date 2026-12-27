@@ -273,3 +273,28 @@ test("nobody else can correct or delete your sessions and payments", async () =>
   expect((await call("PUT", `/payments/${payment.id}`, { amount: 1, paidOn: "2025-12-20" }, "ben")).status).toBe(404);
   expect((await call("GET", "/class-passes/spending")).body).toEqual({ payments: [payment], sessions: [session] });
 });
+
+test("prices are entered before tax and saved with it", async () => {
+  const membership = { ...golf, costPerUnit: 5000, cost: 8000, membershipFee: 8000, membershipPeriod: "yearly", taxRate: 13, paidOn: "2025-11-10" };
+  const { body: pass } = await call("POST", "/class-passes", membership);
+  expect(pass).toMatchObject({ cost: 9040, membershipFee: 9040, costPerUnit: 5000, taxRate: 13 });
+
+  // A session uses the pass's rate unless it was somewhere else.
+  const session = { passId: pass.id, units: 2 };
+  expect((await call("POST", "/usage-sessions", session)).body).toMatchObject({ cost: 11300, taxRate: 13 });
+  const { body: away } = await call("POST", "/usage-sessions", { ...session, taxRate: 5 });
+  expect(away).toMatchObject({ cost: 10500, taxRate: 5 });
+  const correction = { sessionDate: "2025-12-20T17:00:00.000Z", units: 1, costPerUnit: 5000, taxRate: 0, notes: "" };
+  expect((await call("PUT", `/usage-sessions/${away.id}`, correction)).body.cost).toBe(5000);
+
+  await call("POST", `/class-passes/${pass.id}/renew`, { amount: 10000, taxRate: 15, paidOn: "2026-11-10" });
+  const { body: [first, renewal] } = await call("GET", `/class-passes/${pass.id}/payments`);
+  expect([first, renewal]).toMatchObject([{ amount: 9040, taxRate: 13 }, { amount: 11500, taxRate: 15 }]);
+  await call("PUT", `/payments/${renewal.id}`, { amount: 10000, taxRate: 13, paidOn: "2026-11-10" });
+  expect((await call("GET", `/class-passes/${pass.id}`)).body).toMatchObject({ cost: 20340, membershipFee: 11300, taxRate: 13 });
+
+  const { body: pack } = await call("POST", "/class-passes", { ...classPack, taxRate: 13 });
+  const extension = { additionalClasses: 1, additionalCost: 10, taxRate: 13 };
+  expect((await call("POST", `/class-passes/${pack.id}/extend`, extension)).body.cost).toBe(20340 + 1130);
+  expect((await call("POST", "/class-passes", { ...classPack, taxRate: 40 })).status).toBe(400);
+});

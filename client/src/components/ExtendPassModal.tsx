@@ -20,11 +20,15 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import { PastDateInput, today } from "./PastDateInput";
+import { TaxField } from "./TaxField";
+import { dollars, toCents, toRate } from "@/lib/money";
+import { DEFAULT_TAX_RATE, withTax } from "@shared/tax";
 import { type ClassPass } from "@shared/schema";
 
 const extendPassSchema = z.object({
   additionalClasses: z.coerce.number().min(1, "Must add at least 1 class").max(50, "Cannot add more than 50 classes"),
   additionalCost: z.coerce.number().min(0, "Cost cannot be negative"),
+  taxRate: z.coerce.number().min(0).max(30),
   paidOn: z.string().min(1, "Pick the date you paid"),
 });
 
@@ -50,14 +54,15 @@ export function ExtendPassModal({
     defaultValues: {
       additionalClasses: 1,
       additionalCost: 0,
+      taxRate: DEFAULT_TAX_RATE,
       paidOn: today(),
     },
   });
 
   // This dialog stays mounted, so "today" has to be refreshed each time it opens.
   useEffect(() => {
-    if (open) form.reset({ additionalClasses: 1, additionalCost: 0, paidOn: today() });
-  }, [open, form]);
+    if (open) form.reset({ additionalClasses: 1, additionalCost: 0, taxRate: pass?.taxRate || DEFAULT_TAX_RATE, paidOn: today() });
+  }, [open, form, pass?.taxRate]);
 
   const handleSubmit = async (data: ExtendPassForm) => {
     setIsSubmitting(true);
@@ -112,7 +117,7 @@ export function ExtendPassModal({
               name="additionalCost"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Additional Cost ($)</FormLabel>
+                  <FormLabel>Additional cost before tax ($)</FormLabel>
                   <FormControl>
                     <Input
                       type="number"
@@ -125,6 +130,12 @@ export function ExtendPassModal({
                   <FormMessage />
                 </FormItem>
               )}
+            />
+
+            <TaxField
+              rate={String(form.watch("taxRate"))}
+              onChange={(taxRate) => form.setValue("taxRate", taxRate as unknown as number)} // read as a number on submit
+              total={dollars(withTax(toCents(String(form.watch("additionalCost"))), toRate(String(form.watch("taxRate")))))}
             />
 
             <FormField

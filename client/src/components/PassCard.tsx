@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Calendar, MapPin, Users, Clock, Plus, Archive, DollarSign } from "lucide-react";
 import { type ClassPass } from "@shared/schema";
+import { plusTax, singular } from "@/lib/labels";
 import { canRenew } from "@shared/spending";
 import { differenceInDays, format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
@@ -56,7 +57,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
             <p className="text-sm text-muted-foreground flex items-center gap-1">
               <Users className="w-3 h-3" />
               {isUsageBased 
-                ? `$${((pass.costPerUnit || 0) / 100).toFixed(2)} per ${pass.unitType}`
+                ? `$${((pass.costPerUnit || 0) / 100).toFixed(2)} per ${singular(pass.unitType ?? "unit")}${plusTax(pass.taxRate)}`
                 : `${pass.totalClasses} classes`
               }
             </p>

@@ -8,19 +8,26 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { CalendarIcon, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { TaxField } from "./TaxField";
+import { dollars, toRate } from "@/lib/money";
+import { sessionCost } from "@shared/tax";
 import { type ClassPass } from "@shared/schema";
 
 interface LogSessionModalProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   pass: ClassPass | null;
-  onSubmit?: (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number }) => void;
+  onSubmit?: (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number; taxRate: number }) => void;
 }
 
 export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessionModalProps) {
   const [sessionDate, setSessionDate] = useState<Date>(new Date());
   const [unitsUsed, setUnitsUsed] = useState<string>('');
   const [costPerUnitOverride, setCostPerUnitOverride] = useState<string>('');
+
+  const [chosenTaxRate, setChosenTaxRate] = useState<string>();
+  const typedTaxRate = chosenTaxRate ?? String(pass?.taxRate ?? 0);
+  const taxRate = toRate(typedTaxRate);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,10 +36,11 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
       return;
     }
 
-    const data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number } = {
+    const data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number; taxRate: number } = {
       passId: pass.id,
       sessionDate,
       units: parseFloat(unitsUsed),
+      taxRate,
     };
 
     // Include override if provided
@@ -46,6 +54,7 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
     setSessionDate(new Date());
     setUnitsUsed('');
     setCostPerUnitOverride('');
+    setChosenTaxRate(undefined);
     onOpenChange?.(false);
   };
 
@@ -56,7 +65,11 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
     ? parseFloat(costPerUnitOverride)
     : ((pass.costPerUnit || 0) / 100);
   
-  const calculatedCost = effectiveCostPerUnit * parseFloat(unitsUsed || '0');
+  const calculatedCost = sessionCost({
+    units: parseFloat(unitsUsed) || 0,
+    costPerUnit: Math.round(effectiveCostPerUnit * 100),
+    taxRate,
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -115,7 +128,7 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
 
           <div className="space-y-2">
             <Label htmlFor="costPerUnit">
-              Cost Per {pass.unitType ? pass.unitType.slice(0, -1) : 'Unit'} (Optional)
+              Cost per {pass.unitType ? pass.unitType.slice(0, -1) : 'Unit'} before tax (Optional)
             </Label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
@@ -140,21 +153,7 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
             </p>
           </div>
 
-          {unitsUsed && parseFloat(unitsUsed) > 0 && (
-            <div className="p-3 bg-muted/30 rounded-md">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-muted-foreground">Calculated Cost:</span>
-                <span className="text-lg font-semibold text-primary">
-                  ${calculatedCost.toFixed(2)}
-                </span>
-              </div>
-              {costPerUnitOverride && parseFloat(costPerUnitOverride) > 0 && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  Using custom rate: ${parseFloat(costPerUnitOverride).toFixed(2)}/{pass.unitType ? pass.unitType.slice(0, -1) : 'unit'}
-                </p>
-              )}
-            </div>
-          )}
+          <TaxField rate={typedTaxRate} onChange={setChosenTaxRate} total={dollars(calculatedCost)} />
 
           <div className="flex gap-2 pt-4">
             <Button

@@ -22,10 +22,10 @@ import { useTheme } from "./ThemeProvider";
 interface DashboardProps {
   passes?: ClassPass[];
   onCheckIn?: (passId: string, visitedOn: string) => void;
-  onLogSession?: (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number }) => void;
+  onLogSession?: (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number; taxRate: number }) => void;
   onAddPass?: (data: InsertClassPass & { paidOn: string }) => void;
-  onExtendPass?: (passId: string, data: { additionalClasses: number; additionalCost: number; paidOn: string }) => void;
-  onRenew?: (passId: string, data: { amount: number; paidOn: string }) => void;
+  onExtendPass?: (passId: string, data: { additionalClasses: number; additionalCost: number; taxRate: number; paidOn: string }) => void;
+  onRenew?: (passId: string, data: { amount: number; taxRate: number; paidOn: string }) => void;
   onArchive?: (passId: string) => void;
 }
 

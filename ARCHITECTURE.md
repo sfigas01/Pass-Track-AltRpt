@@ -88,6 +88,7 @@ Preferred communication style: Simple, everyday language.
 - **Dated Visits**: Every class pack check-in is stored in `check_ins` with its day. Visits from before that table existed show as "date not recorded"
 - **Dated Payments**: Every purchase, extension and membership renewal is stored in `payments` with the day it was paid; a pass's `cost` is their total
 - **Spending View**: Totals by calendar year or by season, per activity, with the payments and sessions behind them. Money counts on the day it was paid. The calculation is in `shared/spending.ts`, with no server or screen code
+- **Tax**: Prices are typed before tax with a rate, 13% unless changed. Stored amounts are what was paid, tax included, next to the rate used (`shared/tax.ts`). A rate of 0 means the price already included tax, as in everything saved before tax was recorded
 - **Corrections**: Details lists a pass's payments and sessions, and each can be edited; sessions can be deleted. Correcting a payment also updates the pass's cost. Tapping a line in the spending view opens the same Details, which also reaches archived passes
 - **Seasons**: A name, first and last day (both included) and the activities covered. Dates and activity names decide what belongs, so a season holds no passes or payments itself. Two seasons for the same activity can't overlap
 - **Logout**: Secure logout with session cleanup

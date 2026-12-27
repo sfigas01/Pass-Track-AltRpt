@@ -37,12 +37,13 @@ export const classPasses = pgTable("class_passes", {
   
   // Usage-based fields (only used when trackingType = 'usage_based')
   unitType: text("unit_type"), // e.g., 'hours', 'sessions', 'visits'
-  costPerUnit: integer("cost_per_unit"), // cost per hour/session in cents
-  membershipFee: integer("membership_fee"), // yearly/monthly membership fee in cents
+  costPerUnit: integer("cost_per_unit"), // cost per hour/session in cents, before tax
+  membershipFee: integer("membership_fee"), // yearly/monthly membership fee in cents, tax included
   membershipPeriod: text("membership_period"), // 'yearly', 'monthly', 'one_time'
   
   purchaseDate: timestamp("purchase_date").notNull(),
   expirationDate: timestamp("expiration_date"),
+  taxRate: doublePrecision("tax_rate").notNull().default(0), // percent added to its prices; 0 when they already include tax
   cost: integer("cost").notNull(), // total paid for this pass in cents; always equals the sum of its payments
   notes: text("notes"),
   archived: boolean("archived").notNull().default(false),
@@ -55,7 +56,8 @@ export const payments = pgTable(
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
     passId: varchar("pass_id").notNull().references(() => classPasses.id, { onDelete: 'cascade' }),
     kind: text("kind").$type<'purchase' | 'extension' | 'renewal'>().notNull(),
-    amount: integer("amount").notNull(), // in cents
+    amount: integer("amount").notNull(), // in cents, tax included
+    taxRate: doublePrecision("tax_rate").notNull().default(0), // percent; 0 also covers payments from before tax was recorded
     paidOn: date("paid_on").notNull(), // calendar day as YYYY-MM-DD, so it can't shift with the time zone
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
@@ -81,8 +83,9 @@ export const usageSessions = pgTable("usage_sessions", {
   passId: varchar("pass_id").notNull().references(() => classPasses.id, { onDelete: 'cascade' }),
   sessionDate: timestamp("session_date").notNull(),
   units: doublePrecision("units").notNull(), // decimal units (e.g., 2.5 hours)
-  costPerUnit: integer("cost_per_unit").notNull(), // actual rate used for this session in cents (can be overridden)
-  cost: integer("cost").notNull(), // auto-calculated cost in cents (units * costPerUnit)
+  costPerUnit: integer("cost_per_unit").notNull(), // actual rate used for this session in cents, before tax (can be overridden)
+  taxRate: doublePrecision("tax_rate").notNull().default(0), // percent; 0 also covers sessions from before tax was recorded
+  cost: integer("cost").notNull(), // auto-calculated cost in cents (units * costPerUnit, plus tax)
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
@@ -106,6 +109,9 @@ export const seasons = pgTable(
   ],
 );
 
+// Prices arrive before tax with a rate; the server works out what was paid.
+export const taxRateSchema = z.number().min(0).max(30);
+
 // Insert schema for class pack type
 const classPackFields = z.object({
   totalClasses: z.number().min(1).max(999),
@@ -113,6 +119,7 @@ const classPackFields = z.object({
   cost: z.number().min(0),
   notes: z.string().optional(),
   expirationDate: z.date().optional(),
+  taxRate: taxRateSchema.default(0),
   trackingType: z.literal('class_pack'),
 });
 
@@ -123,9 +130,10 @@ const usageBasedFields = z.object({
   costPerUnit: z.number().min(0),
   membershipFee: z.number().min(0).optional(),
   membershipPeriod: z.enum(['yearly', 'monthly', 'one_time']).optional(),
-  cost: z.number().min(0), // stores the membership fee
+  cost: z.number().min(0), // same as the membership fee
   notes: z.string().optional(),
   expirationDate: z.date().optional(),
+  taxRate: taxRateSchema.default(0),
   trackingType: z.literal('usage_based'),
 });
 
@@ -172,11 +180,13 @@ export const insertUsageSessionSchema = createInsertSchema(usageSessions).omit({
   passId: true, // will be provided in API route
   cost: true, // auto-calculated from units * costPerUnit
   costPerUnit: true, // optional override, defaults to pass.costPerUnit
+  taxRate: true, // optional override, defaults to pass.taxRate
   createdAt: true,
 }).extend({
   sessionDate: z.date(),
   units: z.number().min(0.1).max(999),
   costPerUnit: z.number().int().positive().optional(), // optional override in cents
+  taxRate: taxRateSchema.optional(),
   notes: z.string().optional(),
 });
 
@@ -185,11 +195,13 @@ export const sessionCorrectionSchema = z.object({
   sessionDate: z.coerce.date(),
   units: z.number().min(0.1).max(999),
   costPerUnit: z.number().int().min(0).max(1_000_000),
+  taxRate: taxRateSchema.default(0),
   notes: z.string().trim().max(1000),
 });
 
 export const paymentCorrectionSchema = z.object({
-  amount: z.number().int().min(1).max(10_000_000),
+  amount: z.number().int().min(1).max(10_000_000), // before tax
+  taxRate: taxRateSchema.default(0),
   paidOn: pastDaySchema,
 });
 

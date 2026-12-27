@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, paymentCorrectionSchema, seasonSchema, sessionCorrectionSchema } from "@shared/schema";
+import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, paymentCorrectionSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema } from "@shared/schema";
 import { canRenew, overlappingSeason } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
@@ -195,11 +195,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const extendSchema = z.object({
         additionalClasses: z.number().min(1).max(50),
-        additionalCost: z.number().min(0),
+        additionalCost: z.number().min(0), // before tax
+        taxRate: taxRateSchema.default(0),
         paidOn: dayOrToday,
       });
 
-      const { additionalClasses, additionalCost, paidOn } = extendSchema.parse(req.body);
+      const { additionalClasses, additionalCost, taxRate, paidOn } = extendSchema.parse(req.body);
 
       const pass = await storage.getClassPass(req.params.id, userId);
       if (!pass) {
@@ -213,6 +214,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedPass = await storage.extendClassPass(req.params.id, userId, {
         classes: additionalClasses,
         amount: Math.round(additionalCost * 100), // Convert dollars to cents
+        taxRate,
         paidOn,
       });
 
@@ -231,7 +233,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.claims.sub;
       const renewal = z.object({
-        amount: z.number().int().positive(), // in cents
+        amount: z.number().int().positive(), // in cents, before tax
+        taxRate: taxRateSchema.default(0),
         paidOn: dayOrToday,
       }).parse(req.body);
 
@@ -416,6 +419,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           sessionDate: sessionData.sessionDate,
           units: sessionData.units,
           costPerUnit: sessionData.costPerUnit, // Optional override
+          taxRate: sessionData.taxRate, // Optional override
           notes: sessionData.notes
         }
       );

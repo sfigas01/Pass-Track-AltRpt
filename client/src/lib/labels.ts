@@ -6,3 +6,5 @@ export function paymentLabel(pass: ClassPass, { kind }: Payment): string {
   const firstPayment = pass.trackingType === "usage_based" ? "Membership" : "Class pack";
   return { purchase: firstPayment, extension: "Extension", renewal: "Renewal" }[kind];
 }
+
+export const plusTax = (taxRate: number) => (taxRate ? ` + ${taxRate}% tax` : "");

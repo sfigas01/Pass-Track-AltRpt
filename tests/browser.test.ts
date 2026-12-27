@@ -54,6 +54,7 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await field("input-studio-name").fill("Sunrise Yoga");
   await field("input-total-classes").fill("8");
   await field("input-cost").fill("100");
+  await field("text-with-tax").getByText("$113.00").waitFor(); // Ontario unless changed
   await field("checkbox-does-not-expire").click();
   await field("button-save-pass").click();
   await card("Sunrise Yoga").getByText("Check In").click();
@@ -62,9 +63,10 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await card("Sunrise Yoga").getByText("Extend").click();
   await field("input-additional-classes").fill("4");
   await field("input-additional-cost").fill("50");
+  await field("text-with-tax").getByText("$56.50").waitFor();
   await field("input-paid-on").fill("2026-01-05");
   await field("button-submit-extend").click();
-  await card("Sunrise Yoga").getByText("$150.00").waitFor();
+  await card("Sunrise Yoga").getByText("$169.50").waitFor();
 
   await field("button-add-pass").click();
   await field("tab-usage-based").click();
@@ -73,6 +75,7 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await page.getByRole("option", { name: "Hours" }).click();
   await field("input-cost-per-unit").fill("50");
   await field("input-membership-fee").fill("80");
+  await field("input-tax-rate").fill("0");
   await field("input-paid-on").fill("2025-11-10");
   await field("checkbox-does-not-expire").click();
   await field("button-save-pass").click();
@@ -90,7 +93,7 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   const { rows } = await pool.query("select kind, amount, paid_on::text from payments where paid_on < '2026-03-01' order by paid_on");
   expect(rows).toEqual([
     { kind: "purchase", amount: 8000, paid_on: "2025-11-10" },
-    { kind: "extension", amount: 5000, paid_on: "2026-01-05" },
+    { kind: "extension", amount: 5650, paid_on: "2026-01-05" },
     { kind: "renewal", amount: 9000, paid_on: "2026-02-01" },
   ]);
 

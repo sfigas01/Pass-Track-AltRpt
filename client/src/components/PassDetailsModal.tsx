@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { singular } from "@/lib/labels";
+import { plusTax, singular } from "@/lib/labels";
 import { dollars } from "@/lib/money";
 import { PassVisits } from "./PassVisits";
 import { PaymentRow } from "./PaymentRow";
@@ -26,7 +26,7 @@ function passFacts(pass: ClassPass): [label: string, value: string][] {
   if (pass.trackingType === "usage_based") {
     const membership = dollars(pass.membershipFee) + (periodNames[pass.membershipPeriod ?? ""] ?? "");
     return [
-      ["Rate", `${dollars(pass.costPerUnit)} per ${singular(pass.unitType ?? "unit")}`],
+      ["Rate", `${dollars(pass.costPerUnit)} per ${singular(pass.unitType ?? "unit")}${plusTax(pass.taxRate)}`],
       ["Membership", pass.membershipFee ? membership : "None"],
       ...dates,
     ];

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { calendarYear, currentSeason, overlappingSeason, summarizeSpending, type SpendEntry } from "@shared/spending";
 import type { Season } from "@shared/schema";
+import { beforeTax, withTax } from "@shared/tax";
 import { copyToNextYear } from "../client/src/lib/seasons";
 
 const entry = (day: string, amount: number, activity = "Golf"): SpendEntry =>
@@ -63,4 +64,14 @@ test("the season happening today is shown first, otherwise the latest", () => {
 test("copying a season moves its dates and the years in its name", () => {
   expect(copyToNextYear(winter)).toEqual({ name: "Winter 2026–27", startsOn: "2026-11-01", endsOn: "2027-03-31", activities: ["Golf"] });
   expect(copyToNextYear({ ...winter, name: "12-week term 2025" }).name).toBe("12-week term 2026");
+});
+
+test("tax is added to the cent, and the price before tax can be worked back", () => {
+  expect(withTax(200000, 13)).toBe(226000);
+  expect(withTax(50, 13)).toBe(57); // 56.5 cents rounds up
+  expect(withTax(10000, 14.975)).toBe(11498);
+  expect(withTax(5000, 0)).toBe(5000);
+  for (const rate of [0, 5, 13, 14.975, 15]) {
+    for (let cents = 0; cents < 30_000; cents += 7) expect(beforeTax(withTax(cents, rate), rate)).toBe(cents);
+  }
 });
