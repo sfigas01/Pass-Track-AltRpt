@@ -1,20 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { singular } from "@/lib/labels";
 import { dollars } from "@/lib/money";
 import { PassVisits } from "./PassVisits";
-import { type ClassPass, type UsageSession } from "@shared/schema";
+import { PaymentRow } from "./PaymentRow";
+import { SessionRow } from "./SessionRow";
+import { type ClassPass, type Payment, type UsageSession } from "@shared/schema";
 
 interface PassDetailsModalProps {
   pass: ClassPass;
   onClose: () => void;
-  onAddVisit: (visitedOn: string) => void;
+  onAddVisit?: (visitedOn: string) => void; // left out where visits are only shown
 }
 
 const day = (date: Date | string) => format(new Date(date), "MMM d, yyyy");
 const periodNames: Record<string, string> = { monthly: " a month", yearly: " a year", one_time: ", one time" };
-
-const singular = (unit: string) => unit.replace(/(?<=ss)es$|s$/, ""); // hours, sessions, visits or classes
 
 function passFacts(pass: ClassPass): [label: string, value: string][] {
   const dates: [string, string][] = [
@@ -47,6 +48,9 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
     queryKey: ["/api/class-passes", pass.id, "sessions"],
     enabled: isUsageBased,
   });
+  const { data: payments, isError: paymentsFailed } = useQuery<Payment[]>({
+    queryKey: ["/api/class-passes", pass.id, "payments"],
+  });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -67,25 +71,25 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
 
         {pass.notes && <p className="text-sm whitespace-pre-wrap break-words p-3 bg-muted/30 rounded-md">{pass.notes}</p>}
 
+        {paymentsFailed && <p className="text-sm text-destructive">Couldn't load your payments. Close this and try again.</p>}
+        {!!payments?.length && (
+          <section className="space-y-2" data-testid="section-payments">
+            <h3 className="font-semibold text-sm">Payments</h3>
+            <ul className="divide-y">
+              {[...payments].reverse().map((payment) => <PaymentRow key={payment.id} pass={pass} payment={payment} />)}
+            </ul>
+          </section>
+        )}
+
         {!isUsageBased && <PassVisits pass={pass} onAdd={onAddVisit} />}
 
         {isUsageBased && (
-          <section className="space-y-2">
+          <section className="space-y-2" data-testid="section-sessions">
             <h3 className="font-semibold text-sm">Sessions</h3>
             {isError && <p className="text-sm text-destructive">Couldn't load your sessions. Close this and try again.</p>}
             {sessions?.length === 0 && <p className="text-sm text-muted-foreground">No sessions logged yet.</p>}
             <ul className="divide-y">
-              {sessions && [...sessions].reverse().map((session) => (
-                <li key={session.id} className="py-2 flex justify-between gap-4 text-sm">
-                  <div>
-                    <p className="font-medium">{day(session.sessionDate)}</p>
-                    <p className="text-muted-foreground">
-                      {session.units} {pass.unitType} at {dollars(session.costPerUnit)}
-                    </p>
-                  </div>
-                  <p className="font-medium">{dollars(session.cost)}</p>
-                </li>
-              ))}
+              {sessions && [...sessions].reverse().map((session) => <SessionRow key={session.id} pass={pass} session={session} />)}
             </ul>
           </section>
         )}

@@ -1,10 +1,18 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { dollars } from "@/lib/money";
+import type { ClassPass } from "@shared/schema";
 import type { summarizeSpending } from "@shared/spending";
+import { PassDetailsModal } from "./PassDetailsModal";
 
 export function SpendingSummary({ summary: { total, activities } }: { summary: ReturnType<typeof summarizeSpending> }) {
+  const { data: passes } = useQuery<ClassPass[]>({ queryKey: ["/api/class-passes"] });
+  const [openPassId, setOpenPassId] = useState<string>();
+  const openPass = passes?.find((pass) => pass.id === openPassId);
+
   return (
     <>
       <div className="text-center">
@@ -33,18 +41,23 @@ export function SpendingSummary({ summary: { total, activities } }: { summary: R
             </summary>
             <ul className="divide-y mt-3 text-sm">
               {entries.map((entry) => (
-                <li key={entry.id} className="py-2 flex justify-between gap-4">
-                  <div>
-                    <p className="font-medium">{format(parseISO(entry.day), "MMM d, yyyy")}</p>
-                    <p className="text-muted-foreground">{entry.label}</p>
-                  </div>
-                  <p className="font-medium">{dollars(entry.amount)}</p>
+                <li key={entry.id}>
+                  <button type="button" className="w-full py-2 flex items-center gap-4 text-left" onClick={() => setOpenPassId(entry.passId)}>
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-medium">{format(parseISO(entry.day), "MMM d, yyyy")}</span>
+                      <span className="block text-muted-foreground">{entry.label}</span>
+                    </span>
+                    <span className="font-medium">{dollars(entry.amount)}</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  </button>
                 </li>
               ))}
             </ul>
           </details>
         </Card>
       ))}
+
+      {openPass && <PassDetailsModal pass={openPass} onClose={() => setOpenPassId(undefined)} />}
     </>
   );
 }

@@ -3,6 +3,7 @@ import type { ClassPass, Season, SeasonInput } from "./schema";
 // One amount of money on one calendar day. Days are YYYY-MM-DD, so they compare as text.
 export interface SpendEntry {
   id: string;
+  passId: string;
   day: string;
   activity: string;
   label: string;
