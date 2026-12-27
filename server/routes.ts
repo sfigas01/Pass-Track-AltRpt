@@ -2,8 +2,8 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema } from "@shared/schema";
-import { canRenew } from "@shared/spending";
+import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, seasonSchema } from "@shared/schema";
+import { canRenew, overlappingSeason } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
 
@@ -296,6 +296,74 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error unarchiving class pass");
       res.status(500).json({ message: "Failed to unarchive class pass" });
+    }
+  });
+
+  // Seasons API Routes - named date ranges for looking at spending
+
+  // GET /api/seasons - The user's seasons, latest first
+  app.get("/api/seasons", isAuthenticated, async (req: any, res) => {
+    try {
+      res.json(await storage.getSeasons(req.user.claims.sub));
+    } catch (error) {
+      console.error("Error fetching seasons");
+      res.status(500).json({ message: "Failed to fetch seasons" });
+    }
+  });
+
+  // POST /api/seasons - Create a season
+  app.post("/api/seasons", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const season = seasonSchema.parse(req.body);
+      const overlap = overlappingSeason(season, await storage.getSeasons(userId));
+      if (overlap) {
+        return res.status(409).json({ message: `This overlaps with ${overlap.name}` });
+      }
+      res.status(201).json(await storage.createSeason(userId, season));
+    } catch (error) {
+      console.error("Error creating season");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create season" });
+    }
+  });
+
+  // PUT /api/seasons/:id - Replace a season's name, dates and activities
+  app.put("/api/seasons/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const season = seasonSchema.parse(req.body);
+      const others = (await storage.getSeasons(userId)).filter((other) => other.id !== req.params.id);
+      const overlap = overlappingSeason(season, others);
+      if (overlap) {
+        return res.status(409).json({ message: `This overlaps with ${overlap.name}` });
+      }
+      const updated = await storage.updateSeason(req.params.id, userId, season);
+      if (!updated) {
+        return res.status(404).json({ message: "Season not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating season");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to update season" });
+    }
+  });
+
+  // DELETE /api/seasons/:id - Delete a season. Passes, sessions and payments are not touched.
+  app.delete("/api/seasons/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      if (!(await storage.deleteSeason(req.params.id, req.user.claims.sub))) {
+        return res.status(404).json({ message: "Season not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting season");
+      res.status(500).json({ message: "Failed to delete season" });
     }
   });
 

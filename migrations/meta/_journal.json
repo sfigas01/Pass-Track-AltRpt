@@ -22,6 +22,13 @@
       "when": 1798327927001,
       "tag": "0002_check-ins",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798378988581,
+      "tag": "0003_seasons",
+      "breakpoints": true
     }
   ]
 }

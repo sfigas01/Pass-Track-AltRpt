@@ -200,3 +200,38 @@ test("pass details stay out of the logs", async () => {
   expect(logged).not.toContain("private note");
   expect(logged).not.toContain("Sunrise Yoga");
 });
+
+const winter = { name: "Winter golf", startsOn: "2025-11-01", endsOn: "2026-03-31", activities: ["Golf Simulator"] };
+
+test("a season can be created, edited and deleted without touching passes", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...golf, cost: 10000 });
+  const { status, body: season } = await call("POST", "/seasons", winter);
+  expect(status).toBe(201);
+
+  const longer = { ...winter, endsOn: "2026-04-15" };
+  expect((await call("PUT", `/seasons/${season.id}`, longer)).body).toMatchObject(longer);
+  expect((await call("GET", "/seasons")).body).toMatchObject([longer]);
+
+  expect((await call("DELETE", `/seasons/${season.id}`)).status).toBe(204);
+  expect((await call("GET", "/seasons")).body).toEqual([]);
+  expect((await call("GET", `/class-passes/${pass.id}/payments`)).body).toHaveLength(1);
+});
+
+test("a season needs an activity and dates in order, and can't overlap another", async () => {
+  expect((await call("POST", "/seasons", { ...winter, activities: [] })).status).toBe(400);
+  expect((await call("POST", "/seasons", { ...winter, endsOn: "2025-10-31" })).status).toBe(400);
+
+  await call("POST", "/seasons", winter);
+  const { body: next } = await call("POST", "/seasons", { ...winter, startsOn: "2026-11-01", endsOn: "2027-03-31" });
+  expect((await call("POST", "/seasons", { ...winter, name: "Again" })).status).toBe(409);
+  expect((await call("PUT", `/seasons/${next.id}`, winter)).status).toBe(409);
+});
+
+test("seasons are private", async () => {
+  const { body: season } = await call("POST", "/seasons", winter);
+  expect((await call("GET", "/seasons", undefined, "ben")).body).toEqual([]);
+  expect((await call("PUT", `/seasons/${season.id}`, winter, "ben")).status).toBe(404);
+  expect((await call("DELETE", `/seasons/${season.id}`, undefined, "ben")).status).toBe(404);
+  expect((await call("POST", "/seasons", winter, "ben")).status).toBe(201);
+  expect((await call("GET", "/seasons", undefined, null)).status).toBe(401);
+});

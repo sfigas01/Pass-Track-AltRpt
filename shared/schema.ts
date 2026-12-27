@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, index, jsonb, doublePrecision, date } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, index, jsonb, doublePrecision, date, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -87,6 +87,25 @@ export const usageSessions = pgTable("usage_sessions", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// A named date range for one or more activities, such as winter golf. It holds no passes or
+// payments itself: dates and activity names decide what belongs to it.
+export const seasons = pgTable(
+  "seasons",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    userId: varchar("user_id").notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text("name").notNull(),
+    startsOn: date("starts_on").notNull(), // calendar days as YYYY-MM-DD, both included
+    endsOn: date("ends_on").notNull(),
+    activities: text("activities").array().notNull(), // studio names
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("seasons_user_id_idx").on(table.userId),
+    check("seasons_dates_in_order", sql`${table.endsOn} >= ${table.startsOn}`),
+  ],
+);
+
 // Insert schema for class pack type
 const classPackFields = z.object({
   totalClasses: z.number().min(1).max(999),
@@ -124,6 +143,18 @@ export const pastDaySchema = z.string().date().refine(
   "Date must be between 2000 and today",
 );
 
+const seasonDaySchema = z.string().date().refine(
+  (day) => day >= EARLIEST_DAY && day <= "2100-12-31",
+  "Date must be between 2000 and 2100",
+);
+
+export const seasonSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  startsOn: seasonDaySchema,
+  endsOn: seasonDaySchema,
+  activities: z.array(z.string().min(1).max(100)).min(1).max(100),
+}).refine((season) => season.endsOn >= season.startsOn, "The season must end after it starts");
+
 // Schema for updating class passes - only allow specific fields.
 // Cost is left out because it only changes through payments.
 export const updateClassPassSchema = z.object({
@@ -156,6 +187,8 @@ export type InsertClassPass = z.infer<typeof insertClassPassSchema>;
 export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
 export type CheckIn = typeof checkIns.$inferSelect;
+export type Season = typeof seasons.$inferSelect;
+export type SeasonInput = z.infer<typeof seasonSchema>;
 export type UsageSession = typeof usageSessions.$inferSelect;
 export type Spending = { payments: Payment[]; sessions: UsageSession[] };
 export type InsertUsageSession = z.infer<typeof insertUsageSessionSchema>;
