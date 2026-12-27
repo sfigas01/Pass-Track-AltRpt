@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { RoundRefused, storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, coursesSchema, paymentCorrectionSchema, roundSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema } from "@shared/schema";
+import { addTaxSchema, insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, coursesSchema, paymentCorrectionSchema, roundSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema } from "@shared/schema";
 import { canRenew, overlappingSeason } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
@@ -324,6 +324,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching payments");
       res.status(500).json({ message: "Failed to fetch payments" });
+    }
+  });
+
+  // POST /api/class-passes/add-tax - Add tax to entries that were saved before tax was recorded
+  app.post("/api/class-passes/add-tax", isAuthenticated, async (req: any, res) => {
+    try {
+      await storage.addTax(req.user.claims.sub, addTaxSchema.parse(req.body));
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error adding tax");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to add tax" });
     }
   });
 

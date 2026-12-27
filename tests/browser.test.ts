@@ -166,6 +166,13 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await details.getByText("No sessions logged yet.").waitFor();
   await details.getByRole("button", { name: "Close" }).click();
   await field("text-spending-total").getByText("$90.00").waitFor();
+
+  // The $90 renewal was typed before tax; the $80 membership already included it.
+  await field("button-add-tax").click();
+  await field("modal-add-tax").getByRole("checkbox", { name: /Renewal/ }).click();
+  await field("modal-add-tax").getByText("was $90.00").waitFor();
+  await field("button-save-tax").click();
+  await field("text-spending-total").getByText("$101.70").waitFor();
   expect(crashes).toEqual([]);
 }, 60_000);
 

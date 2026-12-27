@@ -261,6 +261,14 @@ export const paymentCorrectionSchema = z.object({
   paidOn: pastDaySchema,
 });
 
+// Adds tax to entries saved without a rate. Anything that already has one is left alone.
+export const addTaxSchema = z.object({
+  taxRate: taxRateSchema.refine((rate) => rate > 0, "Tax must be above zero"),
+  paymentIds: z.array(z.string()).max(1000),
+  sessionIds: z.array(z.string()).max(1000),
+  passIds: z.array(z.string()).max(1000), // pay-per-use passes whose rate for new sessions is before tax
+});
+
 export type User = typeof users.$inferSelect;
 export type UpsertUser = typeof users.$inferInsert;
 export type ClassPass = typeof classPasses.$inferSelect;
@@ -268,6 +276,7 @@ export type InsertClassPass = z.infer<typeof insertClassPassSchema>;
 export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
 export type PaymentCorrection = z.infer<typeof paymentCorrectionSchema>;
+export type AddTax = z.infer<typeof addTaxSchema>;
 export type Round = z.infer<typeof roundSchema>;
 export type SessionCorrection = z.infer<typeof sessionCorrectionSchema>;
 export type CheckIn = typeof checkIns.$inferSelect;

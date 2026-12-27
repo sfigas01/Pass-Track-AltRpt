@@ -355,3 +355,26 @@ test("prepaid courses and rounds are private, and rounds only fit prepaid passes
   const { body: hourly } = await call("POST", "/class-passes", golf);
   expect((await call("POST", `/class-passes/${hourly.id}/rounds`, round)).status).toBe(404);
 });
+
+test("tax is added only to the chosen entries that have none, and only once", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...golf, costPerUnit: 5000, cost: 8000, membershipFee: 8000, membershipPeriod: "yearly" });
+  const { body: chosen } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  const { body: left } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  const { body: taxed } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1, taxRate: 5 });
+  const { body: [payment] } = await call("GET", `/class-passes/${pass.id}/payments`);
+  const selection = { taxRate: 13, paymentIds: [payment.id], sessionIds: [chosen.id, taxed.id], passIds: [pass.id] };
+  const costs = async () => {
+    const { body } = await call("GET", "/class-passes/spending");
+    return [body.payments[0].amount, ...[chosen, left, taxed].map(({ id }) => body.sessions.find((session: any) => session.id === id).cost)];
+  };
+
+  expect((await call("POST", "/class-passes/add-tax", selection, "ben")).status).toBe(204);
+  expect(await costs()).toEqual([8000, 5000, 5000, 5250]);
+
+  for (let sent = 0; sent < 2; sent++) {
+    expect((await call("POST", "/class-passes/add-tax", selection)).status).toBe(204);
+    expect(await costs()).toEqual([9040, 5650, 5000, 5250]);
+  }
+  expect((await call("GET", `/class-passes/${pass.id}`)).body).toMatchObject({ cost: 9040, membershipFee: 9040, taxRate: 13, costPerUnit: 5000 });
+  expect((await call("POST", "/class-passes/add-tax", { ...selection, taxRate: 0 })).status).toBe(400);
+});
