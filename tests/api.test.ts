@@ -124,6 +124,18 @@ test("a payment with no date counts today, and impossible dates are refused", as
   }
 });
 
+test("spending covers every pass, archived ones too, and nobody else's", async () => {
+  const { body: pack } = await call("POST", "/class-passes", { ...classPack, paidOn: "2025-11-10" });
+  const { body: pass } = await call("POST", "/class-passes", golf);
+  await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  await call("POST", `/class-passes/${pack.id}/archive`);
+
+  const { body } = await call("GET", "/class-passes/spending");
+  expect(body.payments).toMatchObject([{ passId: pack.id, amount: 18000, paidOn: "2025-11-10" }]);
+  expect(body.sessions).toMatchObject([{ passId: pass.id, cost: 4999 }]);
+  expect((await call("GET", "/class-passes/spending", undefined, "ben")).body).toEqual({ payments: [], sessions: [] });
+});
+
 test("nothing is recorded as a payment when nothing was paid", async () => {
   const { body: pass } = await call("POST", "/class-passes", { ...classPack, cost: 0 });
   await call("POST", `/class-passes/${pass.id}/extend`, { additionalClasses: 1, additionalCost: 0 });

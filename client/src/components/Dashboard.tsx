@@ -10,10 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Search, Filter, Moon, Sun, DollarSign, Plus, LogOut } from "lucide-react";
+import { Search, Filter, Moon, Sun, DollarSign, Plus, LogOut, ChevronRight } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 import { type ClassPass, type InsertClassPass } from "@shared/schema";
-import { totalPassCost } from "@shared/spending";
+import { calendarYear, summarizeSpending } from "@shared/spending";
+import { Link } from "wouter";
+import { useSpending } from "@/hooks/useSpending";
+import { dollars } from "@/lib/money";
 import { useTheme } from "./ThemeProvider";
 
 interface DashboardProps {
@@ -36,6 +39,8 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
   const detailsPass = passes.find((pass) => pass.id === detailsPassId);
   const [loggingSessionPass, setLoggingSessionPass] = useState<ClassPass | null>(null);
   const { theme, setTheme } = useTheme();
+  const thisYear = new Date().getFullYear();
+  const { entries } = useSpending();
 
   // Filter passes based on search and status (exclude archived passes)
   const filteredPasses = passes.filter(pass => {
@@ -102,8 +107,6 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
   // Calculate usage analytics (exclude archived passes)
   const usageAnalytics = useMemo(() => {
     const activePasses = passes.filter(p => !p.archived);
-    const totalSpent = totalPassCost(passes);
-    
     const usageByStudio = activePasses.reduce((acc, pass) => {
       if (!acc[pass.studioName]) {
         acc[pass.studioName] = 0;
@@ -128,7 +131,6 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
       }));
 
     return {
-      totalSpent,
       usageByStudio,
       pieData,
     };
@@ -244,17 +246,17 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
             {/* Spending Analytics - Moved to bottom */}
             {passes.length > 0 && (
               <section className="pb-8">
-                {/* Total Spent Card */}
-                <Card className="p-4 mb-3">
-                  <div className="flex items-center gap-3">
+                <Card className="mb-3 hover-elevate">
+                  <Link href="/spending" className="flex items-center gap-3 p-4" data-testid="link-spending">
                     <DollarSign className="w-5 h-5 text-primary" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">Total Spent</p>
-                      <p className="text-2xl font-bold" data-testid="text-total-spent">
-                        ${(usageAnalytics.totalSpent / 100).toFixed(2)}
+                    <div className="flex-1">
+                      <p className="text-sm text-muted-foreground">Spent in {thisYear}</p>
+                      <p className="text-2xl font-bold">
+                        {entries ? dollars(summarizeSpending(entries, calendarYear(thisYear)).total) : "…"}
                       </p>
                     </div>
-                  </div>
+                    <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                  </Link>
                 </Card>
                 
                 {/* Pie Chart */}

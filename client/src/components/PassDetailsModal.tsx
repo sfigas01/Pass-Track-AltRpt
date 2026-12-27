@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { dollars } from "@/lib/money";
 import { PassVisits } from "./PassVisits";
 import { type ClassPass, type UsageSession } from "@shared/schema";
 
@@ -10,7 +11,6 @@ interface PassDetailsModalProps {
   onAddVisit: (visitedOn: string) => void;
 }
 
-const dollars = (cents: number | null) => `$${((cents ?? 0) / 100).toFixed(2)}`;
 const day = (date: Date | string) => format(new Date(date), "MMM d, yyyy");
 const periodNames: Record<string, string> = { monthly: " a month", yearly: " a year", one_time: ", one time" };
 

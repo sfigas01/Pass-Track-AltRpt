@@ -1,7 +1,7 @@
-import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, users, classPasses, payments, checkIns, usageSessions } from "@shared/schema";
+import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type Spending, users, classPasses, payments, checkIns, usageSessions } from "@shared/schema";
 import { db } from "./db";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { eq, and, gt, desc, sum, count, sql } from "drizzle-orm";
+import { eq, and, gt, desc, getTableColumns, sum, count, sql } from "drizzle-orm";
 
 export interface IStorage {
   // User operations - used by auth
@@ -15,6 +15,7 @@ export interface IStorage {
   extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined>;
   renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined>;
   getPayments(passId: string, userId: string): Promise<Payment[]>;
+  getSpending(userId: string): Promise<Spending>;
   checkIn(id: string, userId: string, visitedOn: string): Promise<ClassPass | undefined>;
   getCheckIns(passId: string, userId: string): Promise<CheckIn[]>;
   updateClassPass(id: string, userId: string, updates: Partial<ClassPass>): Promise<ClassPass | undefined>;
@@ -156,6 +157,19 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(classPasses.id, id), eq(classPasses.userId, userId)))
       .returning();
     return updatedPass || undefined;
+  }
+
+  // Everything paid across all of a user's passes, archived ones included
+  async getSpending(userId: string): Promise<Spending> {
+    const [paid, sessions] = await Promise.all([
+      db.select(getTableColumns(payments)).from(payments)
+        .innerJoin(classPasses, eq(payments.passId, classPasses.id))
+        .where(eq(classPasses.userId, userId)),
+      db.select(getTableColumns(usageSessions)).from(usageSessions)
+        .innerJoin(classPasses, eq(usageSessions.passId, classPasses.id))
+        .where(eq(classPasses.userId, userId)),
+    ]);
+    return { payments: paid, sessions };
   }
 
   // Uses one class and stores the visit together. Returns undefined when no class is left to use.
