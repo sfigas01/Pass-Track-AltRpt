@@ -3,6 +3,16 @@ import { pgTable, text, varchar, integer, timestamp, boolean, index, jsonb, doub
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// A place a prepaid pass can be used, with its prices before tax in cents.
+export interface Course {
+  name: string;
+  rates: { name: string; price: number }[];
+}
+
+// How a session was paid for. Money already loaded isn't spent twice, so only "extra" has a cost.
+export const PAID_FROM = ["balance", "free", "extra"] as const;
+export type PaidFrom = (typeof PAID_FROM)[number];
+
 // Session storage table - used by express-session (connect-pg-simple)
 export const sessions = pgTable(
   "sessions",
@@ -29,7 +39,7 @@ export const classPasses = pgTable("class_passes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: 'cascade' }),
   studioName: text("studio_name").notNull(),
-  trackingType: text("tracking_type").notNull().default('class_pack'), // 'class_pack' or 'usage_based'
+  trackingType: text("tracking_type").notNull().default('class_pack'), // 'class_pack', 'usage_based' or 'prepaid'
   
   // Class pack fields (only used when trackingType = 'class_pack')
   totalClasses: integer("total_classes"),
@@ -41,6 +51,10 @@ export const classPasses = pgTable("class_passes", {
   membershipFee: integer("membership_fee"), // yearly/monthly membership fee in cents, tax included
   membershipPeriod: text("membership_period"), // 'yearly', 'monthly', 'one_time'
   
+  // Prepaid fields (only used when trackingType = 'prepaid'). The balance is worked out in shared/balance.ts.
+  freeRounds: integer("free_rounds").notNull().default(0),
+  courses: jsonb("courses").$type<Course[]>().notNull().default([]),
+
   purchaseDate: timestamp("purchase_date").notNull(),
   expirationDate: timestamp("expiration_date"),
   taxRate: doublePrecision("tax_rate").notNull().default(0), // percent added to its prices; 0 when they already include tax
@@ -55,7 +69,7 @@ export const payments = pgTable(
   {
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
     passId: varchar("pass_id").notNull().references(() => classPasses.id, { onDelete: 'cascade' }),
-    kind: text("kind").$type<'purchase' | 'extension' | 'renewal'>().notNull(),
+    kind: text("kind").$type<'purchase' | 'extension' | 'renewal' | 'top_up'>().notNull(),
     amount: integer("amount").notNull(), // in cents, tax included
     taxRate: doublePrecision("tax_rate").notNull().default(0), // percent; 0 also covers payments from before tax was recorded
     paidOn: date("paid_on").notNull(), // calendar day as YYYY-MM-DD, so it can't shift with the time zone
@@ -77,7 +91,7 @@ export const checkIns = pgTable(
   (table) => [index("check_ins_pass_id_idx").on(table.passId)],
 );
 
-// Usage sessions for usage-based tracking
+// Usage sessions for usage-based tracking, and rounds played on a prepaid pass (one unit each)
 export const usageSessions = pgTable("usage_sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   passId: varchar("pass_id").notNull().references(() => classPasses.id, { onDelete: 'cascade' }),
@@ -86,6 +100,10 @@ export const usageSessions = pgTable("usage_sessions", {
   costPerUnit: integer("cost_per_unit").notNull(), // actual rate used for this session in cents, before tax (can be overridden)
   taxRate: doublePrecision("tax_rate").notNull().default(0), // percent; 0 also covers sessions from before tax was recorded
   cost: integer("cost").notNull(), // auto-calculated cost in cents (units * costPerUnit, plus tax)
+  paidFrom: text("paid_from").$type<PaidFrom>().notNull().default("extra"),
+  balanceUsed: integer("balance_used").notNull().default(0), // cents taken from a prepaid balance, before tax
+  course: text("course"),
+  rateName: text("rate_name"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
@@ -137,10 +155,34 @@ const usageBasedFields = z.object({
   trackingType: z.literal('usage_based'),
 });
 
-// Union schema that accepts either type
+const nameSchema = z.string().trim().min(1).max(100);
+const hasDuplicates = (items: { name: string }[]) => new Set(items.map(({ name }) => name)).size < items.length;
+
+export const coursesSchema = z.object({
+  freeRounds: z.number().int().min(0).max(99),
+  courses: z.array(z.object({
+    name: nameSchema,
+    rates: z.array(z.object({ name: nameSchema, price: z.number().int().min(0).max(1_000_000) })).max(20)
+      .refine((rates) => !hasDuplicates(rates), "Each rate needs its own name"),
+  })).max(50).refine((courses) => !hasDuplicates(courses), "Each course needs its own name"),
+});
+
+// Insert schema for prepaid type
+const prepaidFields = z.object({
+  studioName: z.string().min(1).max(100),
+  cost: z.number().int().min(1), // money loaded, before tax
+  freeRounds: z.number().int().min(0).max(99).default(0),
+  notes: z.string().optional(),
+  expirationDate: z.date().optional(),
+  taxRate: taxRateSchema.default(0),
+  trackingType: z.literal('prepaid'),
+});
+
+// Union schema that accepts any type
 export const insertClassPassSchema = z.discriminatedUnion('trackingType', [
   classPackFields,
   usageBasedFields,
+  prepaidFields,
 ]);
 
 const EARLIEST_DAY = "2000-01-01";
@@ -181,6 +223,10 @@ export const insertUsageSessionSchema = createInsertSchema(usageSessions).omit({
   cost: true, // auto-calculated from units * costPerUnit
   costPerUnit: true, // optional override, defaults to pass.costPerUnit
   taxRate: true, // optional override, defaults to pass.taxRate
+  paidFrom: true, // these four belong to rounds, see roundSchema
+  balanceUsed: true,
+  course: true,
+  rateName: true,
   createdAt: true,
 }).extend({
   sessionDate: z.date(),
@@ -199,6 +245,16 @@ export const sessionCorrectionSchema = z.object({
   notes: z.string().trim().max(1000),
 });
 
+export const roundSchema = z.object({
+  sessionDate: z.coerce.date(),
+  course: nameSchema,
+  rateName: z.string().trim().max(100),
+  price: z.number().int().min(0).max(1_000_000), // before tax
+  taxRate: taxRateSchema.default(0), // only used when it was paid extra
+  paidFrom: z.enum(PAID_FROM),
+  notes: z.string().trim().max(1000).default(""),
+});
+
 export const paymentCorrectionSchema = z.object({
   amount: z.number().int().min(1).max(10_000_000), // before tax
   taxRate: taxRateSchema.default(0),
@@ -212,6 +268,7 @@ export type InsertClassPass = z.infer<typeof insertClassPassSchema>;
 export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
 export type PaymentCorrection = z.infer<typeof paymentCorrectionSchema>;
+export type Round = z.infer<typeof roundSchema>;
 export type SessionCorrection = z.infer<typeof sessionCorrectionSchema>;
 export type CheckIn = typeof checkIns.$inferSelect;
 export type Season = typeof seasons.$inferSelect;

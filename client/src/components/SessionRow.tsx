@@ -33,7 +33,7 @@ export function SessionRow({ pass, session }: { pass: ClassPass; session: UsageS
       amount={dollars(session.cost)}
       notes={session.notes}
       url={`/api/usage-sessions/${session.id}`}
-      canDelete
+      deleteUrl={`/api/usage-sessions/${session.id}`}
       onOpen={() => setValues(saved(session))}
       correction={() => ({
         sessionDate: new Date(`${values.day}T12:00:00`), // midday where the user is

@@ -111,7 +111,7 @@ function AuthenticatedApp() {
     },
   });
 
-  // Mutation for renewing a membership
+  // Mutation for renewing a membership or adding to a prepaid balance
   const renewMutation = useMutation({
     mutationFn: async ({ passId, data }: { passId: string; data: { amount: number; taxRate: number; paidOn: string } }) => {
       const response = await apiRequest('POST', `/api/class-passes/${passId}/renew`, data);
@@ -120,12 +120,12 @@ function AuthenticatedApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/class-passes'] });
       toast({
-        title: "Membership Renewed",
-        description: "Your renewal payment has been recorded.",
+        title: "Payment Recorded",
+        description: "Your payment has been added to this pass.",
       });
     },
     onError: (error: Error) => {
-      handleError(error, "Failed to renew membership");
+      handleError(error, "Failed to record the payment");
     },
   });
 

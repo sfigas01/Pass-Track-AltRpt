@@ -5,6 +5,7 @@ import { ExtendPassModal } from "./ExtendPassModal";
 import { RenewModal } from "./RenewModal";
 import { today } from "./PastDateInput";
 import { PassDetailsModal } from "./PassDetailsModal";
+import { LogRoundModal } from "./LogRoundModal";
 import { LogSessionModal } from "./LogSessionModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,7 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
   const [renewingPass, setRenewingPass] = useState<ClassPass | null>(null);
   const [detailsPassId, setDetailsPassId] = useState<string | null>(null);
   const detailsPass = passes.find((pass) => pass.id === detailsPassId);
+  const [roundPass, setRoundPass] = useState<ClassPass | null>(null);
   const [loggingSessionPass, setLoggingSessionPass] = useState<ClassPass | null>(null);
   const { theme, setTheme } = useTheme();
   const thisYear = new Date().getFullYear();
@@ -52,8 +54,8 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
     
     if (filterStatus === "all") return matchesSearch;
     
-    // Handle usage-based tracking (no class limit)
-    if (pass.trackingType === 'usage_based') {
+    // Handle usage-based and prepaid tracking (no class limit)
+    if (pass.trackingType !== 'class_pack') {
       return matchesSearch; // Usage-based passes don't have expiry/active filters
     }
 
@@ -231,6 +233,8 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
                     // Route to appropriate handler based on tracking type
                     if (pass.trackingType === 'usage_based') {
                       setLoggingSessionPass(pass);
+                    } else if (pass.trackingType === 'prepaid') {
+                      setRoundPass(pass);
                     } else {
                       onCheckIn?.(passId, today());
                     }
@@ -353,6 +357,8 @@ export function Dashboard({ passes = [], onCheckIn, onLogSession, onAddPass, onE
           onAddVisit={(visitedOn) => onCheckIn?.(detailsPass.id, visitedOn)}
         />
       )}
+
+      {roundPass && <LogRoundModal pass={roundPass} onClose={() => setRoundPass(null)} />}
 
       {/* Log Session Modal */}
       <LogSessionModal

@@ -298,3 +298,52 @@ test("prices are entered before tax and saved with it", async () => {
   expect((await call("POST", `/class-passes/${pack.id}/extend`, extension)).body.cost).toBe(20340 + 1130);
   expect((await call("POST", "/class-passes", { ...classPack, taxRate: 40 })).status).toBe(400);
 });
+
+const prepaid = { trackingType: "prepaid", studioName: "Prepaid Golf", cost: 20000, taxRate: 13, freeRounds: 1, paidOn: "2026-04-01" };
+const round = { sessionDate: "2026-05-02T16:00:00.000Z", course: "Lakeside", rateName: "Regular", price: 12000, taxRate: 13, paidFrom: "balance" };
+
+test("a prepaid round uses the balance, a free round, or is paid extra", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  const play = (changes = {}) => call("POST", `/class-passes/${pass.id}/rounds`, { ...round, ...changes });
+  expect(pass).toMatchObject({ cost: 22600, freeRounds: 1, courses: [] });
+
+  const { body: first } = await play();
+  expect(first).toMatchObject({ balanceUsed: 12000, cost: 0, course: "Lakeside", rateName: "Regular" });
+  expect((await play()).status).toBe(409); // $80 left, $120 round
+  expect((await play({ paidFrom: "free" })).body).toMatchObject({ balanceUsed: 0, cost: 0 });
+  expect((await play({ paidFrom: "free" })).status).toBe(409);
+  expect((await play({ paidFrom: "extra" })).body).toMatchObject({ balanceUsed: 0, cost: 13560 });
+
+  await call("POST", `/class-passes/${pass.id}/renew`, { amount: 5000, taxRate: 13, paidOn: "2026-06-01" });
+  expect((await play()).status).toBe(201); // $130 left after adding $50
+  expect((await call("GET", `/class-passes/${pass.id}/payments`)).body).toMatchObject([{ amount: 22600 }, { amount: 5650, kind: "top_up" }]);
+
+  // $10 left: a round can be corrected within its own price, and deleting one gives the money back.
+  expect((await call("PUT", `/rounds/${first.id}`, { ...round, price: 13000 })).body.balanceUsed).toBe(13000);
+  expect((await call("PUT", `/rounds/${first.id}`, { ...round, price: 13001 })).status).toBe(409);
+  await call("DELETE", `/usage-sessions/${first.id}`);
+  expect((await play()).status).toBe(201);
+});
+
+test("two rounds at the same moment can't use the same balance", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  const results = await Promise.all([1, 2, 3].map(() => call("POST", `/class-passes/${pass.id}/rounds`, round)));
+  expect(results.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+});
+
+test("prepaid courses and rounds are private, and rounds only fit prepaid passes", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  const { body: played } = await call("POST", `/class-passes/${pass.id}/rounds`, round);
+  const courses = { freeRounds: 3, courses: [{ name: "Lakeside", rates: [{ name: "Regular", price: 12000 }, { name: "Evening", price: 9000 }] }] };
+
+  expect((await call("PUT", `/class-passes/${pass.id}/courses`, courses, "ben")).status).toBe(404);
+  expect((await call("PUT", `/class-passes/${pass.id}/courses`, courses)).body).toMatchObject(courses);
+  expect((await call("PUT", `/class-passes/${pass.id}/courses`, { ...courses, courses: [courses.courses[0], courses.courses[0]] })).status).toBe(400);
+  expect((await call("POST", `/class-passes/${pass.id}/rounds`, round, "ben")).status).toBe(404);
+  expect((await call("PUT", `/rounds/${played.id}`, round, "ben")).status).toBe(404);
+
+  const correction = { sessionDate: round.sessionDate, units: 1, costPerUnit: 1, notes: "" };
+  expect((await call("PUT", `/usage-sessions/${played.id}`, correction)).status).toBe(404);
+  const { body: hourly } = await call("POST", "/class-passes", golf);
+  expect((await call("POST", `/class-passes/${hourly.id}/rounds`, round)).status).toBe(404);
+});

@@ -22,15 +22,16 @@ export function useSpending() {
       }),
       ...data.sessions.flatMap((session) => {
         const pass = passById.get(session.passId);
-        if (!pass) return [];
+        if (!pass || session.paidFrom !== "extra") return []; // already paid for when the balance was loaded
+        const isRound = pass.trackingType === "prepaid";
         return [{
           id: session.id,
           passId: pass.id,
           day: format(new Date(session.sessionDate), "yyyy-MM-dd"),
           activity: pass.studioName,
-          label: `${session.units} ${pass.unitType}`,
+          label: isRound ? `${session.course}, paid extra` : `${session.units} ${pass.unitType}`,
           amount: session.cost,
-          used: { units: session.units, unitType: pass.unitType ?? "units" },
+          used: isRound ? undefined : { units: session.units, unitType: pass.unitType ?? "units" },
         }];
       }),
     ];

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { refusalMessage } from "@/lib/errors";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
 interface EditableRowProps {
@@ -10,19 +11,20 @@ interface EditableRowProps {
   amount: string;
   notes?: string | null;
   url: string;
-  canDelete?: boolean;
+  deleteUrl?: string; // left out where the row can only be corrected
+  noun?: string;
   correction: () => unknown; // what to save, read when Save is tapped
   onOpen: () => void;        // put the saved values in the fields
   children: React.ReactNode; // the fields
 }
 
 // A dated amount in a pass's history that opens into a form.
-export function EditableRow({ title, detail, amount, notes, url, canDelete, correction, onOpen, children }: EditableRowProps) {
+export function EditableRow({ title, detail, amount, notes, url, deleteUrl, noun = "session", correction, onOpen, children }: EditableRowProps) {
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const change = useMutation({
-    mutationFn: (method: "PUT" | "DELETE") => apiRequest(method, url, method === "PUT" ? correction() : undefined),
+    mutationFn: (method: "PUT" | "DELETE") => (method === "PUT" ? apiRequest("PUT", url, correction()) : apiRequest("DELETE", deleteUrl!)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["/api/class-passes"] });
       setEditing(false);
@@ -60,12 +62,12 @@ export function EditableRow({ title, detail, amount, notes, url, canDelete, corr
     <li className="py-3">
       <form onSubmit={handleSubmit} className="space-y-3">
         {children}
-        {change.isError && <p role="alert" className="text-sm text-destructive">That didn't save. Check the details and try again.</p>}
+        {change.isError && <p role="alert" className="text-sm text-destructive">{refusalMessage(change.error, "That didn't save. Check the details and try again.")}</p>}
         <div className="flex gap-2">
           <Button type="button" variant="outline" className="flex-1" onClick={() => setEditing(false)}>Cancel</Button>
           <Button type="submit" className="flex-1" disabled={change.isPending} data-testid="button-save-correction">Save</Button>
         </div>
-        {canDelete && (
+        {deleteUrl && (
           <Button
             type="button"
             variant="ghost"
@@ -74,7 +76,7 @@ export function EditableRow({ title, detail, amount, notes, url, canDelete, corr
             onClick={() => (confirmingDelete ? change.mutate("DELETE") : setConfirmingDelete(true))}
             data-testid="button-delete-session"
           >
-            {confirmingDelete ? "Tap again to delete" : "Delete session"}
+            {confirmingDelete ? "Tap again to delete" : `Delete ${noun}`}
           </Button>
         )}
       </form>

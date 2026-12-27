@@ -1,8 +1,8 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { storage } from "./storage";
+import { RoundRefused, storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, paymentCorrectionSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema } from "@shared/schema";
+import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, coursesSchema, paymentCorrectionSchema, roundSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema } from "@shared/schema";
 import { canRenew, overlappingSeason } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
@@ -228,7 +228,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // POST /api/class-passes/:id/renew - Record a membership renewal
+  // POST /api/class-passes/:id/renew - Record a membership renewal, or money added to a prepaid balance
   app.post("/api/class-passes/:id/renew", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
@@ -247,13 +247,72 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "This pass has no membership to renew" });
       }
 
-      res.json(await storage.renewMembership(req.params.id, userId, renewal));
+      res.json(pass.trackingType === 'prepaid'
+        ? await storage.addToBalance(req.params.id, userId, renewal)
+        : await storage.renewMembership(req.params.id, userId, renewal));
     } catch (error) {
       console.error("Error renewing membership");
       if (error instanceof z.ZodError) {
         return res.status(400).json({ message: "Invalid input data", errors: error.errors });
       }
       res.status(500).json({ message: "Failed to renew membership" });
+    }
+  });
+
+  // PUT /api/class-passes/:id/courses - Replace a prepaid pass's courses, rates and number of free rounds
+  app.put("/api/class-passes/:id/courses", isAuthenticated, async (req: any, res) => {
+    try {
+      const pass = await storage.updateClassPass(req.params.id, req.user.claims.sub, coursesSchema.parse(req.body));
+      if (!pass) {
+        return res.status(404).json({ message: "Class pass not found" });
+      }
+      res.json(pass);
+    } catch (error) {
+      console.error("Error saving courses");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to save courses" });
+    }
+  });
+
+  // POST /api/class-passes/:id/rounds - Log a round on a prepaid pass
+  app.post("/api/class-passes/:id/rounds", isAuthenticated, async (req: any, res) => {
+    try {
+      const round = await storage.logRound(req.params.id, req.user.claims.sub, roundSchema.parse(req.body));
+      if (!round) {
+        return res.status(404).json({ message: "Prepaid pass not found" });
+      }
+      res.status(201).json(round);
+    } catch (error) {
+      console.error("Error logging round");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      if (error instanceof RoundRefused) {
+        return res.status(409).json({ message: error.message });
+      }
+      res.status(500).json({ message: "Failed to log round" });
+    }
+  });
+
+  // PUT /api/rounds/:id - Correct a round; the balance follows. Deleting uses /api/usage-sessions/:id.
+  app.put("/api/rounds/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const round = await storage.correctRound(req.params.id, req.user.claims.sub, roundSchema.parse(req.body));
+      if (!round) {
+        return res.status(404).json({ message: "Round not found" });
+      }
+      res.json(round);
+    } catch (error) {
+      console.error("Error correcting round");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      if (error instanceof RoundRefused) {
+        return res.status(409).json({ message: error.message });
+      }
+      res.status(500).json({ message: "Failed to correct round" });
     }
   });
 

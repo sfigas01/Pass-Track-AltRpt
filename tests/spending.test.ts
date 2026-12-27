@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { calendarYear, currentSeason, overlappingSeason, summarizeSpending, type SpendEntry } from "@shared/spending";
 import type { Season } from "@shared/schema";
+import { isRunningLow, prepaidBalance, roundsByCourse } from "@shared/balance";
 import { beforeTax, withTax } from "@shared/tax";
 import { copyToNextYear } from "../client/src/lib/seasons";
 
@@ -74,4 +75,18 @@ test("tax is added to the cent, and the price before tax can be worked back", ()
   for (const rate of [0, 5, 13, 14.975, 15]) {
     for (let cents = 0; cents < 30_000; cents += 7) expect(beforeTax(withTax(cents, rate), rate)).toBe(cents);
   }
+});
+
+test("a prepaid balance is counted before tax, and warns below two rounds at the highest rate", () => {
+  const rounds = [
+    { course: "A", balanceUsed: 14800, paidFrom: "balance" as const },
+    { course: "B", balanceUsed: 5100, paidFrom: "balance" as const },
+    { course: "A", balanceUsed: 0, paidFrom: "free" as const },
+  ];
+  expect(prepaidBalance([{ amount: 226000, taxRate: 13 }], rounds, 3)).toEqual({ loaded: 200000, used: 19900, left: 180100, freeLeft: 2 });
+  expect(roundsByCourse(rounds)).toEqual([{ name: "A", rounds: 2, balanceUsed: 14800 }, { name: "B", rounds: 1, balanceUsed: 5100 }]);
+
+  const courses = [{ name: "A", rates: [{ name: "Regular", price: 14800 }, { name: "Evening", price: 11200 }] }];
+  expect([29600, 29599].map((left) => isRunningLow(left, courses))).toEqual([false, true]);
+  expect(isRunningLow(0, [])).toBe(false);
 });

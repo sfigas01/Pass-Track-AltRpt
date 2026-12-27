@@ -17,7 +17,8 @@ interface RenewModalProps {
 }
 
 export function RenewModal({ pass, onClose, onSubmit }: RenewModalProps) {
-  const [amount, setAmount] = useState((beforeTax(pass.membershipFee ?? 0, pass.taxRate) / 100).toFixed(2));
+  const isPrepaid = pass.trackingType === "prepaid";
+  const [amount, setAmount] = useState(isPrepaid ? "" : (beforeTax(pass.membershipFee ?? 0, pass.taxRate) / 100).toFixed(2));
   const [taxRate, setTaxRate] = useState(String(pass.taxRate));
   const [paidOn, setPaidOn] = useState(today);
 
@@ -30,8 +31,10 @@ export function RenewModal({ pass, onClose, onSubmit }: RenewModalProps) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md" data-testid="modal-renew">
         <DialogHeader>
-          <DialogTitle>Renew Membership</DialogTitle>
-          <DialogDescription>Record another membership fee for {pass.studioName}</DialogDescription>
+          <DialogTitle>{isPrepaid ? "Add Money" : "Renew Membership"}</DialogTitle>
+          <DialogDescription>
+            {isPrepaid ? "Add to the balance of" : "Record another membership fee for"} {pass.studioName}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -59,7 +62,7 @@ export function RenewModal({ pass, onClose, onSubmit }: RenewModalProps) {
             </Button>
             <Button type="submit" className="flex-1" data-testid="button-submit-renew">
               <RefreshCw className="w-4 h-4 mr-1" />
-              Renew
+              {isPrepaid ? "Add" : "Renew"}
             </Button>
           </div>
         </form>
