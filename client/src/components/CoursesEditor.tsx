@@ -6,11 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { dollars, toCents } from "@/lib/money";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { ClassPass } from "@shared/schema";
+import { RATE_SHEETS } from "@shared/rate-sheets";
+import type { ClassPass, Course } from "@shared/schema";
 
 type Draft = { name: string; rates: { name: string; price: string }[] }[];
 
-const toDraft = (pass: ClassPass): Draft => pass.courses.map(({ name, rates }) => ({
+const toDraft = (courses: Course[]): Draft => courses.map(({ name, rates }) => ({
   name,
   rates: rates.map((rate) => ({ name: rate.name, price: (rate.price / 100).toFixed(2) })),
 }));
@@ -35,7 +36,7 @@ export function CoursesEditor({ pass }: { pass: ClassPass }) {
 
   if (!draft) {
     const open = () => {
-      const courses = toDraft(pass);
+      const courses = toDraft(pass.courses);
       setDraft(courses.length ? courses : [{ name: "", rates: [emptyRate("Regular"), emptyRate("Evening")] }]);
       setFreeRounds(String(pass.freeRounds));
       save.reset();
@@ -66,6 +67,17 @@ export function CoursesEditor({ pass }: { pass: ClassPass }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4" data-testid="section-courses">
       <h3 className="font-semibold text-sm">Courses and rates, before tax</h3>
+      {RATE_SHEETS.map((sheet) => (
+        <Button
+          key={sheet.name} type="button" variant="outline" className="w-full" data-testid="button-rate-sheet"
+          onClick={() => {
+            setDraft(toDraft(sheet.courses));
+            setFreeRounds(String(sheet.freeRounds));
+          }}
+        >
+          Fill in {sheet.name} rates
+        </Button>
+      ))}
       {draft.map((course, c) => {
         const change = (next: Partial<Draft[number]>) => setDraft(replaceAt(draft, c, { ...course, ...next }));
         return (

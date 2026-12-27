@@ -188,13 +188,24 @@ test("load a prepaid pass, add courses, play from the balance and add money", as
   const details = field("modal-pass-details");
   await card.getByRole("button", { name: "Details" }).click();
   await field("button-edit-courses").click();
+  await field("button-rate-sheet").click();
+  await field("button-save-courses").click();
+  await details.getByText("Prime time $135.00 · After 2 PM $112.00 · Twilight $99.00 · Super twilight $76.00").waitFor();
+  await field("button-edit-courses").click();
+  for (let left = 5; left > 0; left--) await details.getByRole("button", { name: /^Remove (Lion|Royal|Carl|Cent)/ }).first().click();
+  await field("button-add-course").click();
   await field("input-course-0").fill("Lakeside");
+  for (const [row, name] of ["Regular", "Evening"].entries()) {
+    await details.getByRole("button", { name: "Add a rate" }).click();
+    await details.getByPlaceholder("Rate name").nth(row).fill(name);
+  }
   await field("input-price-0-0").fill("120");
   await field("input-price-0-1").fill("90");
   await field("button-add-course").click();
   await field("input-course-1").fill("Hillside");
   await field("input-price-1-0").fill("60");
   await field("input-price-1-1").fill("45");
+  await details.getByLabel("Free rounds included").fill("1");
   await field("button-save-courses").click();
   await details.getByText("Regular $60.00 · Evening $45.00").waitFor();
   await details.getByRole("button", { name: "Close" }).click();

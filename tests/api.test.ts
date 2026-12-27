@@ -7,6 +7,7 @@ vi.mock("../server/auth", () => import("./fake-auth"));
 
 import { pool } from "../server/db";
 import { registerRoutes } from "../server/routes";
+import { RATE_SHEETS } from "@shared/rate-sheets";
 
 let server: Server;
 let base: string;
@@ -323,6 +324,13 @@ test("a prepaid round uses the balance, a free round, or is paid extra", async (
   expect((await call("PUT", `/rounds/${first.id}`, { ...round, price: 13001 })).status).toBe(409);
   await call("DELETE", `/usage-sessions/${first.id}`);
   expect((await play()).status).toBe(201);
+});
+
+test("every built-in rate sheet can be saved", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  for (const { freeRounds, courses } of RATE_SHEETS) {
+    expect((await call("PUT", `/class-passes/${pass.id}/courses`, { freeRounds, courses })).body).toMatchObject({ freeRounds, courses });
+  }
 });
 
 test("two rounds at the same moment can't use the same balance", async () => {
