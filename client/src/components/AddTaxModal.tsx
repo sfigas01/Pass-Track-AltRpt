@@ -18,23 +18,33 @@ interface Entry {
   day: string;
   label: string;
   amount: number;
+  looksUntaxed: boolean;
 }
+
+// Whole-dollar prices were typed before tax; ones with cents already include it.
+const isWholeDollars = (cents: number) => Math.round(cents) % 100 === 0;
 
 // Everything on a pass that has no tax rate: its price for new sessions first, then payments and sessions, newest first.
 function untaxedEntries(pass: ClassPass, { payments, sessions }: Spending): Entry[] {
   const isPayPerUse = pass.trackingType === "usage_based";
   const paid: Entry[] = [
     ...payments.filter((payment) => payment.passId === pass.id && !payment.taxRate)
-      .map((payment) => ({ id: payment.id, kind: "payment" as const, day: payment.paidOn, label: paymentLabel(pass, payment), amount: payment.amount })),
+      .map((payment) => ({
+        id: payment.id, kind: "payment" as const, day: payment.paidOn,
+        label: paymentLabel(pass, payment), amount: payment.amount, looksUntaxed: isWholeDollars(payment.amount),
+      })),
     ...sessions.filter((session) => isPayPerUse && session.passId === pass.id && !session.taxRate && session.cost)
       .map((session) => ({
         id: session.id, kind: "session" as const, day: format(new Date(session.sessionDate), "yyyy-MM-dd"),
-        label: `${session.units} ${pass.unitType}`, amount: session.cost,
+        label: `${session.units} ${pass.unitType}`, amount: session.cost, looksUntaxed: isWholeDollars(session.cost / session.units),
       })),
   ].sort((a, b) => b.day.localeCompare(a.day));
 
   const rate: Entry[] = isPayPerUse && !pass.archived && !pass.taxRate && pass.costPerUnit
-    ? [{ id: pass.id, kind: "pass", day: "", label: `Rate for new sessions, per ${singular(pass.unitType ?? "unit")}`, amount: pass.costPerUnit }]
+    ? [{
+        id: pass.id, kind: "pass", day: "", label: `Rate for new sessions, per ${singular(pass.unitType ?? "unit")}`,
+        amount: pass.costPerUnit, looksUntaxed: isWholeDollars(pass.costPerUnit),
+      }]
     : [];
   return [...rate, ...paid];
 }
@@ -80,7 +90,7 @@ export function AddTaxModal() {
       <Button
         variant="ghost" className="w-full text-muted-foreground" data-testid="button-add-tax"
         onClick={() => {
-          setPicked([]);
+          setPicked(all.filter(({ looksUntaxed }) => looksUntaxed).map(({ id }) => id));
           save.reset();
           setOpen(true);
         }}
@@ -92,7 +102,7 @@ export function AddTaxModal() {
         <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto" data-testid="modal-add-tax">
           <DialogHeader>
             <DialogTitle>Add tax to older entries</DialogTitle>
-            <DialogDescription>Tick the ones you typed before tax. Leave the ones that already include it.</DialogDescription>
+            <DialogDescription>Whole-dollar prices are ticked, since those look like they were typed before tax. Untick any that already include it.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
             {groups.map(({ pass, entries }) => {

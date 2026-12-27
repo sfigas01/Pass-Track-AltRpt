@@ -151,11 +151,12 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await details.getByText("4 hours at $50.00").waitFor();
   await field("section-payments").getByRole("button", { name: /Membership/ }).click();
   await field("input-payment-day").fill("2025-10-01");
+  await field("input-payment-amount").fill("90.40");
   await field("button-save-correction").click();
   await field("section-payments").getByText("Oct 1, 2025").waitFor();
   await details.getByRole("button", { name: "Close" }).click();
 
-  // The $80 membership moved out of the season, so $90 + $200 is left.
+  // The membership moved out of the season, so $90 + $200 is left.
   await page.getByRole("tab", { name: "Season" }).click();
   await field("text-spending-total").getByText("$290.00").waitFor();
   await field("card-spending-Golf Simulator").click();
@@ -167,9 +168,12 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await details.getByRole("button", { name: "Close" }).click();
   await field("text-spending-total").getByText("$90.00").waitFor();
 
-  // The $90 renewal was typed before tax; the $80 membership already included it.
+  // Whole-dollar prices start ticked; the membership has cents, so it already included tax.
   await field("button-add-tax").click();
-  await field("modal-add-tax").getByRole("checkbox", { name: /Renewal/ }).click();
+  const older = field("modal-add-tax");
+  expect(await older.getByRole("checkbox", { name: /Renewal/ }).isChecked()).toBe(true);
+  expect(await older.getByRole("checkbox", { name: /Rate for new sessions/ }).isChecked()).toBe(true);
+  expect(await older.getByRole("checkbox", { name: /Oct 1, 2025/ }).isChecked()).toBe(false);
   await field("modal-add-tax").getByText("was $90.00").waitFor();
   await field("button-save-tax").click();
   await field("text-spending-total").getByText("$101.70").waitFor();
