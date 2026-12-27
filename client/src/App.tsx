@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/not-found";
+import Spending from "@/pages/Spending";
 
 
 // Separate component for authenticated dashboard view
@@ -192,7 +193,12 @@ function PassesRouter() {
     return <Landing />;
   }
 
-  return <AuthenticatedApp />;
+  return (
+    <Switch>
+      <Route path="/spending" component={Spending} />
+      <Route component={AuthenticatedApp} />
+    </Switch>
+  );
 }
 
 function App() {

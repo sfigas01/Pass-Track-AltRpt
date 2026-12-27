@@ -109,5 +109,14 @@ test("add, check in, extend, log a session, renew, open details and archive on a
 
   await card("Sunrise Yoga").locator("[data-testid^=button-archive]").click();
   await card("Sunrise Yoga").waitFor({ state: "detached" });
+
+  // Paid in 2025: the $80 golf membership. The archived yoga pass still counts in later years.
+  await field("link-spending").click();
+  const year = field("text-spending-year");
+  while ((await year.textContent()) !== "2025") await page.getByRole("button", { name: "Previous year" }).click();
+  await field("text-spending-total").getByText("$80.00").waitFor();
+  await page.getByRole("button", { name: "Next year" }).click();
+  await field("card-spending-Sunrise Yoga").click();
+  await field("card-spending-Sunrise Yoga").getByText("Extension").waitFor();
   expect(crashes).toEqual([]);
 }, 60_000);

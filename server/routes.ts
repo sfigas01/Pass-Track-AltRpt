@@ -54,6 +54,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/class-passes/spending - Every payment and session across the user's passes.
+  // Registered before /:id, which would otherwise match it.
+  app.get("/api/class-passes/spending", isAuthenticated, async (req: any, res) => {
+    try {
+      res.json(await storage.getSpending(req.user.claims.sub));
+    } catch (error) {
+      console.error("Error fetching spending");
+      res.status(500).json({ message: "Failed to fetch spending" });
+    }
+  });
+
   // GET /api/class-passes/:id - Get a specific class pass (user's own only)
   app.get("/api/class-passes/:id", isAuthenticated, async (req: any, res) => {
     try {

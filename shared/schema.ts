@@ -157,4 +157,5 @@ export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
 export type CheckIn = typeof checkIns.$inferSelect;
 export type UsageSession = typeof usageSessions.$inferSelect;
+export type Spending = { payments: Payment[]; sessions: UsageSession[] };
 export type InsertUsageSession = z.infer<typeof insertUsageSessionSchema>;
