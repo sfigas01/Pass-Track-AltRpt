@@ -29,6 +29,20 @@
       "when": 1798378988581,
       "tag": "0003_seasons",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798381982754,
+      "tag": "0004_tax-rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798382491983,
+      "tag": "0005_prepaid",
+      "breakpoints": true
     }
   ]
 }

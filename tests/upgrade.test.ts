@@ -44,7 +44,8 @@ test("upgrading a database that has data keeps the data and dates each payment",
   await migrate(db, { migrationsFolder: "migrations" });
 
   expect(await isDatabaseUpToDate()).toBe(true);
-  expect(await saved()).toEqual(before);
+  // What was saved is unchanged; prices from before tax was recorded count as already including it.
+  expect(await saved()).toMatchObject(before.map((rows) => rows.map((row) => ({ ...row, tax_rate: 0 }))));
   // Both purchases were made in the evening in Toronto, which is the next day in UTC.
   const { rows } = await pool.query("select pass_id, kind, amount, paid_on::text from payments order by pass_id");
   expect(rows).toEqual([

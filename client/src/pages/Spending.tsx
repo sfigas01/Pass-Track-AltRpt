@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { AddTaxModal } from "@/components/AddTaxModal";
 import { SeasonSpending } from "@/components/SeasonSpending";
 import { SpendingSummary } from "@/components/SpendingSummary";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ export default function Spending() {
             </TabsContent>
           </Tabs>
         )}
+        <div className="mt-6"><AddTaxModal /></div>
       </main>
     </div>
   );

@@ -2,16 +2,19 @@ import { useId, useState } from "react";
 import { format } from "date-fns";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { singular } from "@/lib/labels";
-import { dollars } from "@/lib/money";
+import { plusTax, singular } from "@/lib/labels";
+import { dollars, toCents, toRate } from "@/lib/money";
 import type { ClassPass, UsageSession } from "@shared/schema";
+import { sessionCost } from "@shared/tax";
 import { EditableRow } from "./EditableRow";
 import { PastDateInput } from "./PastDateInput";
+import { TaxField } from "./TaxField";
 
 const saved = (session: UsageSession) => ({
   day: format(new Date(session.sessionDate), "yyyy-MM-dd"),
   units: String(session.units),
   rate: (session.costPerUnit / 100).toFixed(2),
+  taxRate: String(session.taxRate),
   notes: session.notes ?? "",
 });
 
@@ -21,21 +24,20 @@ export function SessionRow({ pass, session }: { pass: ClassPass; session: UsageS
   const set = (field: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setValues({ ...values, [field]: e.target.value });
   const unitType = pass.unitType ?? "units";
-  const costPerUnit = Math.round(parseFloat(values.rate) * 100);
+  const price = { units: parseFloat(values.units) || 0, costPerUnit: toCents(values.rate), taxRate: toRate(values.taxRate) };
 
   return (
     <EditableRow
       title={format(new Date(session.sessionDate), "MMM d, yyyy")}
-      detail={`${session.units} ${unitType} at ${dollars(session.costPerUnit)}`}
+      detail={`${session.units} ${unitType} at ${dollars(session.costPerUnit)}${plusTax(session.taxRate)}`}
       amount={dollars(session.cost)}
       notes={session.notes}
       url={`/api/usage-sessions/${session.id}`}
-      canDelete
+      deleteUrl={`/api/usage-sessions/${session.id}`}
       onOpen={() => setValues(saved(session))}
       correction={() => ({
         sessionDate: new Date(`${values.day}T12:00:00`), // midday where the user is
-        units: parseFloat(values.units),
-        costPerUnit,
+        ...price,
         notes: values.notes,
       })}
     >
@@ -52,18 +54,22 @@ export function SessionRow({ pass, session }: { pass: ClassPass; session: UsageS
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-sessionRate`}>$ per {singular(unitType)}</Label>
+          <Label htmlFor={`${id}-sessionRate`}>$ per {singular(unitType)}, before tax</Label>
           <Input
             id={`${id}-sessionRate`} type="number" inputMode="decimal" min="0" max="10000" step="0.01" required
             value={values.rate} onChange={set("rate")} data-testid="input-session-rate"
           />
         </div>
       </div>
+      <TaxField
+        rate={values.taxRate}
+        onChange={(taxRate) => setValues({ ...values, taxRate })}
+        total={dollars(sessionCost(price))}
+      />
       <div className="space-y-2">
         <Label htmlFor={`${id}-sessionNotes`}>Notes (optional)</Label>
         <Input id={`${id}-sessionNotes`} maxLength={1000} value={values.notes} onChange={set("notes")} data-testid="input-session-notes" />
       </div>
-      <p className="text-sm text-muted-foreground">Cost: {dollars(Math.round(parseFloat(values.units) * costPerUnit) || 0)}</p>
     </EditableRow>
   );
 }

@@ -67,7 +67,8 @@ export function currentSeason(seasons: Season[], day: string): Season | undefine
   return seasons.find((season) => season.startsOn <= day && day <= season.endsOn) ?? seasons[0];
 }
 
-// Membership fees that come round again. Some passes have a fee but no period saved.
+// Passes that take further payments: prepaid ones, and memberships that come round again. Some passes have a fee but no period saved.
 export function canRenew(pass: Pick<ClassPass, "trackingType" | "membershipFee" | "membershipPeriod">): boolean {
+  if (pass.trackingType === "prepaid") return true;
   return pass.trackingType === "usage_based" && !!pass.membershipFee && pass.membershipPeriod !== "one_time";
 }

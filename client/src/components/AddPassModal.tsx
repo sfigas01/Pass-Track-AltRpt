@@ -13,6 +13,10 @@ import { CalendarIcon, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { PastDateInput, today } from "./PastDateInput";
+import { TaxField } from "./TaxField";
+import { singular } from "@/lib/labels";
+import { dollars, toCents, toRate } from "@/lib/money";
+import { DEFAULT_TAX_RATE, withTax } from "@shared/tax";
 import { type InsertClassPass } from "@shared/schema";
 
 interface AddPassModalProps {
@@ -22,7 +26,7 @@ interface AddPassModalProps {
   children?: React.ReactNode;
 }
 
-type TrackingType = 'class_pack' | 'usage_based';
+type TrackingType = 'class_pack' | 'usage_based' | 'prepaid';
 
 export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPassModalProps) {
   const [trackingType, setTrackingType] = useState<TrackingType>('class_pack');
@@ -32,8 +36,15 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
   const [costDisplayValue, setCostDisplayValue] = useState('');
   const [membershipFeeValue, setMembershipFeeValue] = useState('');
   const [costPerUnitValue, setCostPerUnitValue] = useState('');
+  const [taxRate, setTaxRate] = useState(String(DEFAULT_TAX_RATE));
   const [chosenPaidOn, setChosenPaidOn] = useState<string>();
   const paidOn = chosenPaidOn ?? today();
+
+  const taxed = (typed: string) => dollars(withTax(toCents(typed), toRate(taxRate)));
+  const totalWithTax = trackingType !== 'usage_based'
+    ? taxed(costDisplayValue)
+    : `${taxed(costPerUnitValue)} per ${singular(formData.unitType || 'unit')}` +
+      (toCents(membershipFeeValue) ? `, ${taxed(membershipFeeValue)} membership` : '');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +66,22 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
         studioName: formData.studioName,
         totalClasses: formData.totalClasses,
         cost: costInCents,
+        taxRate: toRate(taxRate),
+        notes: formData.notes || undefined,
+        expirationDate: doesNotExpire ? undefined : expirationDate,
+        paidOn,
+      };
+    } else if (trackingType === 'prepaid') {
+      if (!formData.studioName || !toCents(costDisplayValue)) {
+        return;
+      }
+
+      passData = {
+        trackingType: 'prepaid' as const,
+        studioName: formData.studioName,
+        cost: toCents(costDisplayValue),
+        taxRate: toRate(taxRate),
+        freeRounds: formData.freeRounds || 0,
         notes: formData.notes || undefined,
         expirationDate: doesNotExpire ? undefined : expirationDate,
         paidOn,
@@ -79,6 +106,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
         membershipFee: membershipFeeCents > 0 ? membershipFeeCents : undefined,
         membershipPeriod: membershipFeeCents > 0 && formData.membershipPeriod ? formData.membershipPeriod : undefined,
         cost: membershipFeeCents, // Store membership fee in cost field (can be 0)
+        taxRate: toRate(taxRate),
         notes: formData.notes || undefined,
         expirationDate: doesNotExpire ? undefined : expirationDate,
         paidOn,
@@ -94,6 +122,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
     setCostDisplayValue('');
     setMembershipFeeValue('');
     setCostPerUnitValue('');
+    setTaxRate(String(DEFAULT_TAX_RATE));
     setChosenPaidOn(undefined);
     setTrackingType('class_pack');
     onOpenChange?.(false);
@@ -115,9 +144,10 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
           <div className="space-y-2">
             <Label>Tracking Type</Label>
             <Tabs value={trackingType} onValueChange={(value) => setTrackingType(value as TrackingType)}>
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full grid-cols-3">
                 <TabsTrigger value="class_pack" data-testid="tab-class-pack">Class Pack</TabsTrigger>
                 <TabsTrigger value="usage_based" data-testid="tab-usage-based">Pay Per Use</TabsTrigger>
+                <TabsTrigger value="prepaid" data-testid="tab-prepaid">Prepaid</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
@@ -134,9 +164,9 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
             />
           </div>
 
-          {trackingType === 'class_pack' ? (
+          {trackingType !== 'usage_based' ? (
             <>
-              <div className="space-y-2">
+              {trackingType === 'class_pack' ? <div className="space-y-2">
                 <Label htmlFor="totalClasses">Number of Classes</Label>
                 <Input
                   id="totalClasses"
@@ -148,10 +178,24 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
                   data-testid="input-total-classes"
                   required
                 />
-              </div>
+              </div> : (
+                <div className="space-y-2">
+                  <Label htmlFor="newFreeRounds">Free rounds included (Optional)</Label>
+                  <Input
+                    id="newFreeRounds"
+                    type="number"
+                    min="0"
+                    max="99"
+                    placeholder="0"
+                    value={formData.freeRounds || ''}
+                    onChange={(e) => updateFormData('freeRounds', parseInt(e.target.value) || 0)}
+                    data-testid="input-free-rounds"
+                  />
+                </div>
+              )}
 
               <div className="space-y-2">
-                <Label htmlFor="cost">Cost</Label>
+                <Label htmlFor="cost">{trackingType === 'class_pack' ? 'Cost before tax' : 'Money loaded, before tax'}</Label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-muted-foreground">$</span>
                   <Input
@@ -191,7 +235,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="costPerUnit">Cost Per {formData.unitType || 'Unit'}</Label>
+                <Label htmlFor="costPerUnit">Cost per {singular(formData.unitType || 'unit')} before tax</Label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-muted-foreground">$</span>
                   <Input
@@ -214,7 +258,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="membershipFee">Membership Fee (Optional)</Label>
+                <Label htmlFor="membershipFee">Membership fee before tax (Optional)</Label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-muted-foreground">$</span>
                   <Input
@@ -253,7 +297,9 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
             </>
           )}
 
-          {(trackingType === 'class_pack' || parseFloat(membershipFeeValue) > 0) && (
+          <TaxField rate={taxRate} onChange={setTaxRate} total={totalWithTax} />
+
+          {(trackingType !== 'usage_based' || parseFloat(membershipFeeValue) > 0) && (
             <div className="space-y-2">
               <Label htmlFor="paidOn">Date Paid</Label>
               <PastDateInput data-testid="input-paid-on" id="paidOn" value={paidOn} onChange={(e) => setChosenPaidOn(e.target.value)} />

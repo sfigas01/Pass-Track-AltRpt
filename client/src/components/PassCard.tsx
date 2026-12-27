@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Calendar, MapPin, Users, Clock, Plus, Archive, DollarSign } from "lucide-react";
 import { type ClassPass } from "@shared/schema";
+import { PrepaidSummary } from "./PrepaidSummary";
+import { plusTax, singular } from "@/lib/labels";
 import { canRenew } from "@shared/spending";
 import { differenceInDays, format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
@@ -18,8 +20,9 @@ interface PassCardProps {
 }
 
 export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, onArchive }: PassCardProps) {
+  const isPrepaid = pass.trackingType === 'prepaid';
   const isUsageBased = pass.trackingType === 'usage_based';
-  const usagePercentage = isUsageBased ? 0 : ((pass.totalClasses! - pass.remainingClasses!) / pass.totalClasses!) * 100;
+  const usagePercentage = isUsageBased || isPrepaid ? 0 : ((pass.totalClasses! - pass.remainingClasses!) / pass.totalClasses!) * 100;
   const daysUntilExpiry = pass.expirationDate ? differenceInDays(new Date(pass.expirationDate), new Date()) : null;
   
   // Fetch usage analytics for usage-based passes
@@ -38,6 +41,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
 
   const getStatusText = () => {
     if (isUsageBased) return "Pay per use";
+    if (isPrepaid && !pass.expirationDate) return "Prepaid";
     if (!pass.expirationDate) return "No expiration";
     if (daysUntilExpiry! < 0) return "Expired";
     if (daysUntilExpiry! <= 7) return `${daysUntilExpiry} days left`;
@@ -55,12 +59,14 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
             </h3>
             <p className="text-sm text-muted-foreground flex items-center gap-1">
               <Users className="w-3 h-3" />
-              {isUsageBased 
-                ? `$${((pass.costPerUnit || 0) / 100).toFixed(2)} per ${pass.unitType}`
+              {isPrepaid
+                ? (pass.courses.length ? `${pass.courses.length} ${pass.courses.length === 1 ? "course" : "courses"}` : "Add your courses in Details")
+                : isUsageBased 
+                ? `$${((pass.costPerUnit || 0) / 100).toFixed(2)} per ${singular(pass.unitType ?? "unit")}${plusTax(pass.taxRate)}`
                 : `${pass.totalClasses} classes`
               }
             </p>
-            {!isUsageBased && (
+            {!isUsageBased && !isPrepaid && (
               <p className="text-sm font-medium text-primary mt-1">
                 ${(pass.cost / 100).toFixed(2)}
               </p>
@@ -77,7 +83,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
         </div>
 
         {/* Progress or Usage Info */}
-        {isUsageBased ? (
+        {isPrepaid ? <PrepaidSummary pass={pass} /> : isUsageBased ? (
           <div className="space-y-2 p-3 bg-muted/30 rounded-md">
             <div className="flex items-center justify-between">
               <p className="text-sm text-muted-foreground">
@@ -129,7 +135,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
 
         {/* Actions */}
         <div className="flex gap-1.5 pt-1 [&>button]:px-2">
-          {isUsageBased ? (
+          {isUsageBased || isPrepaid ? (
             <>
               <Button
                 size="sm"
@@ -138,7 +144,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
                 data-testid={`button-log-session-${pass.id}`}
               >
                 <Plus className="w-3 h-3 mr-1" />
-                Log Session
+                {isPrepaid ? "Log Round" : "Log Session"}
               </Button>
               {canRenew(pass) && (
                 <Button
@@ -147,7 +153,7 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
                   onClick={() => onRenew?.(pass.id)}
                   data-testid={`button-renew-${pass.id}`}
                 >
-                  Renew
+                  {isPrepaid ? "Add Money" : "Renew"}
                 </Button>
               )}
               <Button

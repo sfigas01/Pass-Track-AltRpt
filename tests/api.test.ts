@@ -7,6 +7,7 @@ vi.mock("../server/auth", () => import("./fake-auth"));
 
 import { pool } from "../server/db";
 import { registerRoutes } from "../server/routes";
+import { RATE_SHEETS } from "@shared/rate-sheets";
 
 let server: Server;
 let base: string;
@@ -272,4 +273,108 @@ test("nobody else can correct or delete your sessions and payments", async () =>
   expect((await call("DELETE", `/usage-sessions/${session.id}`, undefined, "ben")).status).toBe(404);
   expect((await call("PUT", `/payments/${payment.id}`, { amount: 1, paidOn: "2025-12-20" }, "ben")).status).toBe(404);
   expect((await call("GET", "/class-passes/spending")).body).toEqual({ payments: [payment], sessions: [session] });
+});
+
+test("prices are entered before tax and saved with it", async () => {
+  const membership = { ...golf, costPerUnit: 5000, cost: 8000, membershipFee: 8000, membershipPeriod: "yearly", taxRate: 13, paidOn: "2025-11-10" };
+  const { body: pass } = await call("POST", "/class-passes", membership);
+  expect(pass).toMatchObject({ cost: 9040, membershipFee: 9040, costPerUnit: 5000, taxRate: 13 });
+
+  // A session uses the pass's rate unless it was somewhere else.
+  const session = { passId: pass.id, units: 2 };
+  expect((await call("POST", "/usage-sessions", session)).body).toMatchObject({ cost: 11300, taxRate: 13 });
+  const { body: away } = await call("POST", "/usage-sessions", { ...session, taxRate: 5 });
+  expect(away).toMatchObject({ cost: 10500, taxRate: 5 });
+  const correction = { sessionDate: "2025-12-20T17:00:00.000Z", units: 1, costPerUnit: 5000, taxRate: 0, notes: "" };
+  expect((await call("PUT", `/usage-sessions/${away.id}`, correction)).body.cost).toBe(5000);
+
+  await call("POST", `/class-passes/${pass.id}/renew`, { amount: 10000, taxRate: 15, paidOn: "2026-11-10" });
+  const { body: [first, renewal] } = await call("GET", `/class-passes/${pass.id}/payments`);
+  expect([first, renewal]).toMatchObject([{ amount: 9040, taxRate: 13 }, { amount: 11500, taxRate: 15 }]);
+  await call("PUT", `/payments/${renewal.id}`, { amount: 10000, taxRate: 13, paidOn: "2026-11-10" });
+  expect((await call("GET", `/class-passes/${pass.id}`)).body).toMatchObject({ cost: 20340, membershipFee: 11300, taxRate: 13 });
+
+  const { body: pack } = await call("POST", "/class-passes", { ...classPack, taxRate: 13 });
+  const extension = { additionalClasses: 1, additionalCost: 10, taxRate: 13 };
+  expect((await call("POST", `/class-passes/${pack.id}/extend`, extension)).body.cost).toBe(20340 + 1130);
+  expect((await call("POST", "/class-passes", { ...classPack, taxRate: 40 })).status).toBe(400);
+});
+
+const prepaid = { trackingType: "prepaid", studioName: "Prepaid Golf", cost: 20000, taxRate: 13, freeRounds: 1, paidOn: "2026-04-01" };
+const round = { sessionDate: "2026-05-02T16:00:00.000Z", course: "Lakeside", rateName: "Regular", price: 12000, taxRate: 13, paidFrom: "balance" };
+
+test("a prepaid round uses the balance, a free round, or is paid extra", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  const play = (changes = {}) => call("POST", `/class-passes/${pass.id}/rounds`, { ...round, ...changes });
+  expect(pass).toMatchObject({ cost: 22600, freeRounds: 1, courses: [] });
+
+  const { body: first } = await play();
+  expect(first).toMatchObject({ balanceUsed: 12000, cost: 0, course: "Lakeside", rateName: "Regular" });
+  expect((await play()).status).toBe(409); // $80 left, $120 round
+  expect((await play({ paidFrom: "free" })).body).toMatchObject({ balanceUsed: 0, cost: 0 });
+  expect((await play({ paidFrom: "free" })).status).toBe(409);
+  expect((await play({ paidFrom: "extra" })).body).toMatchObject({ balanceUsed: 0, cost: 13560 });
+
+  await call("POST", `/class-passes/${pass.id}/renew`, { amount: 5000, taxRate: 13, paidOn: "2026-06-01" });
+  expect((await play()).status).toBe(201); // $130 left after adding $50
+  expect((await call("GET", `/class-passes/${pass.id}/payments`)).body).toMatchObject([{ amount: 22600 }, { amount: 5650, kind: "top_up" }]);
+
+  // $10 left: a round can be corrected within its own price, and deleting one gives the money back.
+  expect((await call("PUT", `/rounds/${first.id}`, { ...round, price: 13000 })).body.balanceUsed).toBe(13000);
+  expect((await call("PUT", `/rounds/${first.id}`, { ...round, price: 13001 })).status).toBe(409);
+  await call("DELETE", `/usage-sessions/${first.id}`);
+  expect((await play()).status).toBe(201);
+});
+
+test("every built-in rate sheet can be saved", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  for (const { freeRounds, courses } of RATE_SHEETS) {
+    expect((await call("PUT", `/class-passes/${pass.id}/courses`, { freeRounds, courses })).body).toMatchObject({ freeRounds, courses });
+  }
+});
+
+test("two rounds at the same moment can't use the same balance", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  const results = await Promise.all([1, 2, 3].map(() => call("POST", `/class-passes/${pass.id}/rounds`, round)));
+  expect(results.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+});
+
+test("prepaid courses and rounds are private, and rounds only fit prepaid passes", async () => {
+  const { body: pass } = await call("POST", "/class-passes", prepaid);
+  const { body: played } = await call("POST", `/class-passes/${pass.id}/rounds`, round);
+  const courses = { freeRounds: 3, courses: [{ name: "Lakeside", rates: [{ name: "Regular", price: 12000 }, { name: "Evening", price: 9000 }] }] };
+
+  expect((await call("PUT", `/class-passes/${pass.id}/courses`, courses, "ben")).status).toBe(404);
+  expect((await call("PUT", `/class-passes/${pass.id}/courses`, courses)).body).toMatchObject(courses);
+  expect((await call("PUT", `/class-passes/${pass.id}/courses`, { ...courses, courses: [courses.courses[0], courses.courses[0]] })).status).toBe(400);
+  expect((await call("POST", `/class-passes/${pass.id}/rounds`, round, "ben")).status).toBe(404);
+  expect((await call("PUT", `/rounds/${played.id}`, round, "ben")).status).toBe(404);
+
+  const correction = { sessionDate: round.sessionDate, units: 1, costPerUnit: 1, notes: "" };
+  expect((await call("PUT", `/usage-sessions/${played.id}`, correction)).status).toBe(404);
+  const { body: hourly } = await call("POST", "/class-passes", golf);
+  expect((await call("POST", `/class-passes/${hourly.id}/rounds`, round)).status).toBe(404);
+});
+
+test("tax is added only to the chosen entries that have none, and only once", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...golf, costPerUnit: 5000, cost: 8000, membershipFee: 8000, membershipPeriod: "yearly" });
+  const { body: chosen } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  const { body: left } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  const { body: taxed } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1, taxRate: 5 });
+  const { body: [payment] } = await call("GET", `/class-passes/${pass.id}/payments`);
+  const selection = { taxRate: 13, paymentIds: [payment.id], sessionIds: [chosen.id, taxed.id], passIds: [pass.id] };
+  const costs = async () => {
+    const { body } = await call("GET", "/class-passes/spending");
+    return [body.payments[0].amount, ...[chosen, left, taxed].map(({ id }) => body.sessions.find((session: any) => session.id === id).cost)];
+  };
+
+  expect((await call("POST", "/class-passes/add-tax", selection, "ben")).status).toBe(204);
+  expect(await costs()).toEqual([8000, 5000, 5000, 5250]);
+
+  for (let sent = 0; sent < 2; sent++) {
+    expect((await call("POST", "/class-passes/add-tax", selection)).status).toBe(204);
+    expect(await costs()).toEqual([9040, 5650, 5000, 5250]);
+  }
+  expect((await call("GET", `/class-passes/${pass.id}`)).body).toMatchObject({ cost: 9040, membershipFee: 9040, taxRate: 13, costPerUnit: 5000 });
+  expect((await call("POST", "/class-passes/add-tax", { ...selection, taxRate: 0 })).status).toBe(400);
 });

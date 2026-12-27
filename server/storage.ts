@@ -1,7 +1,16 @@
-import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type PaymentCorrection, type SessionCorrection, type Season, type SeasonInput, type Spending, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
+import { type AddTax, type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type PaymentCorrection, type Round, type SessionCorrection, type Season, type SeasonInput, type Spending, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
+import { prepaidBalance } from "@shared/balance";
+import { sessionCost, withTax } from "@shared/tax";
 import { db } from "./db";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { eq, and, gt, inArray, desc, getTableColumns, sum, count, sql } from "drizzle-orm";
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// The round can't be paid for the way it was entered. The message is shown to the user.
+export class RoundRefused extends Error {}
+
+type NewPayment = Pick<Payment, "amount" | "taxRate" | "paidOn">; // amount is before tax
 
 export interface IStorage {
   // User operations - used by auth
@@ -12,8 +21,12 @@ export interface IStorage {
   getClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
   getAllClassPasses(userId: string): Promise<ClassPass[]>;
   createClassPass(pass: InsertClassPass & { paidOn: string; userId: string }): Promise<ClassPass>;
-  extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined>;
-  renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined>;
+  extendClassPass(id: string, userId: string, extension: { classes: number } & NewPayment): Promise<ClassPass | undefined>;
+  renewMembership(id: string, userId: string, renewal: NewPayment): Promise<ClassPass | undefined>;
+  addTax(userId: string, selection: AddTax): Promise<void>;
+  addToBalance(id: string, userId: string, payment: NewPayment): Promise<ClassPass | undefined>;
+  logRound(passId: string, userId: string, round: Round): Promise<UsageSession | undefined>;
+  correctRound(id: string, userId: string, round: Round): Promise<UsageSession | undefined>;
   getPayments(passId: string, userId: string): Promise<Payment[]>;
   correctPayment(id: string, userId: string, correction: PaymentCorrection): Promise<Payment | undefined>;
   getSpending(userId: string): Promise<Spending>;
@@ -87,7 +100,8 @@ export class DatabaseStorage implements IStorage {
       trackingType: insertPass.trackingType,
       purchaseDate: middayOn(insertPass.paidOn),
       expirationDate: insertPass.expirationDate,
-      cost: insertPass.cost,
+      taxRate: insertPass.taxRate,
+      cost: withTax(insertPass.cost, insertPass.taxRate),
       notes: insertPass.notes || null,
     };
 
@@ -98,13 +112,15 @@ export class DatabaseStorage implements IStorage {
         totalClasses: insertPass.totalClasses,
         remainingClasses: insertPass.totalClasses,
       };
+    } else if (insertPass.trackingType === 'prepaid') {
+      values = { ...baseValues, freeRounds: insertPass.freeRounds };
     } else {
       // usage_based
       values = {
         ...baseValues,
         unitType: insertPass.unitType,
         costPerUnit: insertPass.costPerUnit,
-        membershipFee: insertPass.membershipFee || null,
+        membershipFee: insertPass.membershipFee ? withTax(insertPass.membershipFee, insertPass.taxRate) : null,
         membershipPeriod: insertPass.membershipPeriod || null,
       };
     }
@@ -112,38 +128,94 @@ export class DatabaseStorage implements IStorage {
     return db.transaction(async (tx) => {
       const [pass] = await tx.insert(classPasses).values(values).returning();
       if (pass.cost > 0) {
-        await tx.insert(payments).values({ passId: pass.id, kind: 'purchase', amount: pass.cost, paidOn: insertPass.paidOn });
+        await tx.insert(payments).values({ passId: pass.id, kind: 'purchase', amount: pass.cost, taxRate: pass.taxRate, paidOn: insertPass.paidOn });
       }
       return pass;
     });
   }
 
-  async extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined> {
-    return this.recordPayment(id, userId, { kind: 'extension', amount: extension.amount, paidOn: extension.paidOn }, {
+  async extendClassPass(id: string, userId: string, extension: { classes: number } & NewPayment): Promise<ClassPass | undefined> {
+    return this.recordPayment(id, userId, { kind: 'extension', amount: extension.amount, taxRate: extension.taxRate, paidOn: extension.paidOn }, {
       totalClasses: sql`coalesce(${classPasses.totalClasses}, 0) + ${extension.classes}`,
       remainingClasses: sql`coalesce(${classPasses.remainingClasses}, 0) + ${extension.classes}`,
     });
   }
 
-  async renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined> {
-    return this.recordPayment(id, userId, { kind: 'renewal', ...renewal }, { membershipFee: renewal.amount });
+  async renewMembership(id: string, userId: string, renewal: NewPayment): Promise<ClassPass | undefined> {
+    return this.recordPayment(id, userId, { kind: 'renewal', ...renewal }, {
+      membershipFee: withTax(renewal.amount, renewal.taxRate),
+      taxRate: renewal.taxRate,
+    });
+  }
+
+  async addToBalance(id: string, userId: string, payment: NewPayment): Promise<ClassPass | undefined> {
+    return this.recordPayment(id, userId, { kind: 'top_up', ...payment }, {});
+  }
+
+  async logRound(passId: string, userId: string, round: Round): Promise<UsageSession | undefined> {
+    return db.transaction(async (tx) => {
+      const [pass] = await tx.select().from(classPasses)
+        .where(and(eq(classPasses.id, passId), eq(classPasses.userId, userId), eq(classPasses.trackingType, 'prepaid')))
+        .for('update');
+      if (!pass) return undefined;
+      const [session] = await tx.insert(usageSessions)
+        .values({ passId, ...(await this.settleRound(tx, pass, round)) }).returning();
+      return session;
+    });
+  }
+
+  async correctRound(id: string, userId: string, round: Round): Promise<UsageSession | undefined> {
+    return db.transaction(async (tx) => {
+      const [pass] = await tx.select(getTableColumns(classPasses)).from(classPasses)
+        .innerJoin(usageSessions, eq(usageSessions.passId, classPasses.id))
+        .where(and(eq(usageSessions.id, id), eq(classPasses.userId, userId), eq(classPasses.trackingType, 'prepaid')))
+        .for('update');
+      if (!pass) return undefined;
+      const [session] = await tx.update(usageSessions)
+        .set(await this.settleRound(tx, pass, round, id)).where(eq(usageSessions.id, id)).returning();
+      return session;
+    });
+  }
+
+  // Works out where a round's money comes from. The caller holds a lock on the pass, so two rounds can't use the same balance.
+  private async settleRound(tx: Transaction, pass: ClassPass, { price, notes, ...round }: Round, replacesId?: string) {
+    const [paid, rounds] = await Promise.all([
+      tx.select().from(payments).where(eq(payments.passId, pass.id)),
+      tx.select().from(usageSessions).where(eq(usageSessions.passId, pass.id)),
+    ]);
+    const { left, freeLeft } = prepaidBalance(paid, rounds.filter(({ id }) => id !== replacesId), pass.freeRounds);
+    if (round.paidFrom === 'balance' && price > left) {
+      throw new RoundRefused("There isn't enough left in the balance. Add money first, or mark it as paid extra.");
+    }
+    if (round.paidFrom === 'free' && freeLeft < 1) {
+      throw new RoundRefused("There are no free rounds left.");
+    }
+    return {
+      ...round,
+      units: 1,
+      costPerUnit: price,
+      balanceUsed: round.paidFrom === 'balance' ? price : 0,
+      cost: round.paidFrom === 'extra' ? withTax(price, round.taxRate) : 0,
+      notes: notes || null,
+    };
   }
 
   // Changes the pass and stores the payment together, so the pass's cost always matches its payments.
   private async recordPayment(
     passId: string,
     userId: string,
-    payment: Pick<Payment, 'kind' | 'amount' | 'paidOn'>,
+    { amount, ...payment }: NewPayment & Pick<Payment, 'kind'>,
     passChanges: PgUpdateSetSource<typeof classPasses>,
   ): Promise<ClassPass | undefined> {
+    const paid = withTax(amount, payment.taxRate);
     return db.transaction(async (tx) => {
       const [pass] = await tx
         .update(classPasses)
-        .set({ ...passChanges, cost: sql`${classPasses.cost} + ${payment.amount}` })
+        .set({ ...passChanges, cost: sql`${classPasses.cost} + ${paid}` })
         .where(and(eq(classPasses.id, passId), eq(classPasses.userId, userId)))
         .returning();
-      if (pass && payment.amount > 0) {
-        await tx.insert(payments).values({ passId, ...payment });
+      if (pass && paid > 0) {
+        await tx.insert(payments).values({ passId, ...payment, amount: paid });
       }
       return pass;
     });
@@ -164,24 +236,54 @@ export class DatabaseStorage implements IStorage {
 
   // Keeps the pass in step: its cost, the day it was bought and its current membership fee.
   async correctPayment(id: string, userId: string, correction: PaymentCorrection): Promise<Payment | undefined> {
-    return db.transaction(async (tx) => {
-      const [pass] = await tx.select(getTableColumns(classPasses)).from(classPasses)
-        .innerJoin(payments, eq(payments.passId, classPasses.id))
-        .where(and(eq(payments.id, id), eq(classPasses.userId, userId)))
-        .for('update');
-      if (!pass) return undefined;
+    return db.transaction((tx) => this.applyPaymentCorrection(tx, id, userId, correction));
+  }
 
-      const [payment] = await tx.update(payments).set(correction).where(eq(payments.id, id)).returning();
-      const passPayments = await tx.select().from(payments)
-        .where(eq(payments.passId, pass.id)).orderBy(desc(payments.createdAt));
-      const isCurrentFee = pass.trackingType === 'usage_based' && passPayments[0].id === id;
-      await tx.update(classPasses).set({
-        cost: passPayments.reduce((total, { amount }) => total + amount, 0),
-        purchaseDate: payment.kind === 'purchase' ? middayOn(payment.paidOn) : pass.purchaseDate,
-        membershipFee: isCurrentFee ? payment.amount : pass.membershipFee,
-      }).where(eq(classPasses.id, pass.id));
-      return payment;
+  // All or nothing, and safe to send twice: only entries with no tax rate are changed.
+  async addTax(userId: string, { taxRate, paymentIds, sessionIds, passIds }: AddTax): Promise<void> {
+    await db.transaction(async (tx) => {
+      const ownPasses = and(eq(classPasses.userId, userId), eq(classPasses.trackingType, 'usage_based'));
+      const sessions = await tx.select(getTableColumns(usageSessions)).from(usageSessions)
+        .innerJoin(classPasses, eq(usageSessions.passId, classPasses.id))
+        .where(and(ownPasses, inArray(usageSessions.id, sessionIds), eq(usageSessions.taxRate, 0)))
+        .for('update');
+      for (const session of sessions) {
+        await tx.update(usageSessions).set({ taxRate, cost: withTax(session.cost, taxRate) }).where(eq(usageSessions.id, session.id));
+      }
+
+      const untaxed = await tx.select(getTableColumns(payments)).from(payments)
+        .innerJoin(classPasses, eq(payments.passId, classPasses.id))
+        .where(and(eq(classPasses.userId, userId), inArray(payments.id, paymentIds), eq(payments.taxRate, 0)))
+        .for('update');
+      for (const { id, amount, paidOn } of untaxed) {
+        await this.applyPaymentCorrection(tx, id, userId, { amount, paidOn, taxRate });
+      }
+
+      await tx.update(classPasses).set({ taxRate })
+        .where(and(ownPasses, inArray(classPasses.id, passIds), eq(classPasses.taxRate, 0)));
     });
+  }
+
+  private async applyPaymentCorrection(tx: Transaction, id: string, userId: string, correction: PaymentCorrection): Promise<Payment | undefined> {
+    const [pass] = await tx.select(getTableColumns(classPasses)).from(classPasses)
+      .innerJoin(payments, eq(payments.passId, classPasses.id))
+      .where(and(eq(payments.id, id), eq(classPasses.userId, userId)))
+      .for('update');
+    if (!pass) return undefined;
+
+    const [payment] = await tx.update(payments)
+      .set({ ...correction, amount: withTax(correction.amount, correction.taxRate) })
+      .where(eq(payments.id, id)).returning();
+    const passPayments = await tx.select().from(payments)
+      .where(eq(payments.passId, pass.id)).orderBy(desc(payments.createdAt));
+    const isCurrentFee = pass.trackingType === 'usage_based' && passPayments[0].id === id;
+    await tx.update(classPasses).set({
+      cost: passPayments.reduce((total, { amount }) => total + amount, 0),
+      purchaseDate: payment.kind === 'purchase' ? middayOn(payment.paidOn) : pass.purchaseDate,
+      membershipFee: isCurrentFee ? payment.amount : pass.membershipFee,
+      taxRate: isCurrentFee ? payment.taxRate : pass.taxRate,
+    }).where(eq(classPasses.id, pass.id));
+    return payment;
   }
 
   async updateClassPass(id: string, userId: string, updates: Partial<ClassPass>): Promise<ClassPass | undefined> {
@@ -296,8 +398,8 @@ export class DatabaseStorage implements IStorage {
     // Use override costPerUnit if provided, otherwise use the pass's default rate
     const costPerUnit = session.costPerUnit ?? pass.costPerUnit ?? 0;
     
-    // Calculate cost: units * costPerUnit
-    const cost = Math.round(session.units * costPerUnit);
+    const taxRate = session.taxRate ?? pass.taxRate;
+    const cost = sessionCost({ units: session.units, costPerUnit, taxRate });
 
     const [usageSession] = await db
       .insert(usageSessions)
@@ -306,6 +408,7 @@ export class DatabaseStorage implements IStorage {
         sessionDate: session.sessionDate,
         units: session.units,
         costPerUnit,
+        taxRate,
         cost,
         notes: session.notes || null,
       })
@@ -316,8 +419,8 @@ export class DatabaseStorage implements IStorage {
 
   async correctUsageSession(id: string, userId: string, correction: SessionCorrection): Promise<UsageSession | undefined> {
     const [session] = await db.update(usageSessions)
-      .set({ ...correction, notes: correction.notes || null, cost: Math.round(correction.units * correction.costPerUnit) })
-      .where(this.ownSession(id, userId)).returning();
+      .set({ ...correction, notes: correction.notes || null, cost: sessionCost(correction) })
+      .where(this.ownSession(id, userId, 'usage_based')).returning();
     return session;
   }
 
@@ -327,8 +430,9 @@ export class DatabaseStorage implements IStorage {
     return deleted.length > 0;
   }
 
-  private ownSession(id: string, userId: string) {
-    const ownPasses = db.select({ id: classPasses.id }).from(classPasses).where(eq(classPasses.userId, userId));
+  private ownSession(id: string, userId: string, trackingType?: string) {
+    const ownPasses = db.select({ id: classPasses.id }).from(classPasses)
+      .where(and(eq(classPasses.userId, userId), trackingType ? eq(classPasses.trackingType, trackingType) : undefined));
     return and(eq(usageSessions.id, id), inArray(usageSessions.passId, ownPasses));
   }
 

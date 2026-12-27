@@ -1,11 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { singular } from "@/lib/labels";
+import { plusTax, singular } from "@/lib/labels";
 import { dollars } from "@/lib/money";
+import { CoursesEditor } from "./CoursesEditor";
 import { PassVisits } from "./PassVisits";
 import { PaymentRow } from "./PaymentRow";
+import { PrepaidSummary } from "./PrepaidSummary";
+import { RoundRow } from "./RoundRow";
 import { SessionRow } from "./SessionRow";
+import { roundsByCourse } from "@shared/balance";
 import { type ClassPass, type Payment, type UsageSession } from "@shared/schema";
 
 interface PassDetailsModalProps {
@@ -23,10 +27,12 @@ function passFacts(pass: ClassPass): [label: string, value: string][] {
     ["Expires", pass.expirationDate ? day(pass.expirationDate) : "Never"],
   ];
 
+  if (pass.trackingType === "prepaid") return dates;
+
   if (pass.trackingType === "usage_based") {
     const membership = dollars(pass.membershipFee) + (periodNames[pass.membershipPeriod ?? ""] ?? "");
     return [
-      ["Rate", `${dollars(pass.costPerUnit)} per ${singular(pass.unitType ?? "unit")}`],
+      ["Rate", `${dollars(pass.costPerUnit)} per ${singular(pass.unitType ?? "unit")}${plusTax(pass.taxRate)}`],
       ["Membership", pass.membershipFee ? membership : "None"],
       ...dates,
     ];
@@ -43,10 +49,11 @@ function passFacts(pass: ClassPass): [label: string, value: string][] {
 }
 
 export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModalProps) {
+  const isPrepaid = pass.trackingType === "prepaid";
   const isUsageBased = pass.trackingType === "usage_based";
   const { data: sessions, isError } = useQuery<UsageSession[]>({
     queryKey: ["/api/class-passes", pass.id, "sessions"],
-    enabled: isUsageBased,
+    enabled: isUsageBased || isPrepaid,
   });
   const { data: payments, isError: paymentsFailed } = useQuery<Payment[]>({
     queryKey: ["/api/class-passes", pass.id, "payments"],
@@ -57,8 +64,10 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto" data-testid="modal-pass-details">
         <DialogHeader>
           <DialogTitle>{pass.studioName}</DialogTitle>
-          <DialogDescription>{isUsageBased ? "Pay per use" : "Class pack"}</DialogDescription>
+          <DialogDescription>{isPrepaid ? "Prepaid" : isUsageBased ? "Pay per use" : "Class pack"}</DialogDescription>
         </DialogHeader>
+
+        {isPrepaid && <PrepaidSummary pass={pass} />}
 
         <dl className="space-y-2 text-sm">
           {passFacts(pass).map(([label, value]) => (
@@ -71,6 +80,24 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
 
         {pass.notes && <p className="text-sm whitespace-pre-wrap break-words p-3 bg-muted/30 rounded-md">{pass.notes}</p>}
 
+        {isPrepaid && <CoursesEditor pass={pass} />}
+
+        {isPrepaid && !!sessions?.length && (
+          <section className="space-y-2" data-testid="section-by-course">
+            <h3 className="font-semibold text-sm">Played so far</h3>
+            <ul className="divide-y text-sm">
+              {roundsByCourse(sessions).map(({ name, rounds, balanceUsed }) => (
+                <li key={name} className="py-2 flex justify-between gap-4">
+                  <span className="font-medium">{name}</span>
+                  <span className="text-muted-foreground">
+                    {rounds} {rounds === 1 ? "round" : "rounds"}, {dollars(balanceUsed)} of balance
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {paymentsFailed && <p className="text-sm text-destructive">Couldn't load your payments. Close this and try again.</p>}
         {!!payments?.length && (
           <section className="space-y-2" data-testid="section-payments">
@@ -81,15 +108,17 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
           </section>
         )}
 
-        {!isUsageBased && <PassVisits pass={pass} onAdd={onAddVisit} />}
+        {!isUsageBased && !isPrepaid && <PassVisits pass={pass} onAdd={onAddVisit} />}
 
-        {isUsageBased && (
+        {(isUsageBased || isPrepaid) && (
           <section className="space-y-2" data-testid="section-sessions">
-            <h3 className="font-semibold text-sm">Sessions</h3>
-            {isError && <p className="text-sm text-destructive">Couldn't load your sessions. Close this and try again.</p>}
-            {sessions?.length === 0 && <p className="text-sm text-muted-foreground">No sessions logged yet.</p>}
+            <h3 className="font-semibold text-sm">{isPrepaid ? "Rounds" : "Sessions"}</h3>
+            {isError && <p className="text-sm text-destructive">Couldn't load these. Close this and try again.</p>}
+            {sessions?.length === 0 && <p className="text-sm text-muted-foreground">{isPrepaid ? "No rounds logged yet." : "No sessions logged yet."}</p>}
             <ul className="divide-y">
-              {sessions && [...sessions].reverse().map((session) => <SessionRow key={session.id} pass={pass} session={session} />)}
+              {sessions && [...sessions].reverse().map((session) => isPrepaid
+                ? <RoundRow key={session.id} pass={pass} round={session} />
+                : <SessionRow key={session.id} pass={pass} session={session} />)}
             </ul>
           </section>
         )}

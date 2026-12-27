@@ -75,7 +75,7 @@ function AuthenticatedApp() {
 
   // Mutation for logging usage session (usage-based tracking)
   const logSessionMutation = useMutation({
-    mutationFn: async (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number }) => {
+    mutationFn: async (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number; taxRate: number }) => {
       const response = await apiRequest('POST', `/api/usage-sessions`, data);
       return response.json();
     },
@@ -95,7 +95,7 @@ function AuthenticatedApp() {
 
   // Mutation for extending a pass
   const extendPassMutation = useMutation({
-    mutationFn: async ({ passId, data }: { passId: string; data: { additionalClasses: number; additionalCost: number; paidOn: string } }) => {
+    mutationFn: async ({ passId, data }: { passId: string; data: { additionalClasses: number; additionalCost: number; taxRate: number; paidOn: string } }) => {
       const response = await apiRequest('POST', `/api/class-passes/${passId}/extend`, data);
       return response.json();
     },
@@ -111,21 +111,21 @@ function AuthenticatedApp() {
     },
   });
 
-  // Mutation for renewing a membership
+  // Mutation for renewing a membership or adding to a prepaid balance
   const renewMutation = useMutation({
-    mutationFn: async ({ passId, data }: { passId: string; data: { amount: number; paidOn: string } }) => {
+    mutationFn: async ({ passId, data }: { passId: string; data: { amount: number; taxRate: number; paidOn: string } }) => {
       const response = await apiRequest('POST', `/api/class-passes/${passId}/renew`, data);
       return response.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/class-passes'] });
       toast({
-        title: "Membership Renewed",
-        description: "Your renewal payment has been recorded.",
+        title: "Payment Recorded",
+        description: "Your payment has been added to this pass.",
       });
     },
     onError: (error: Error) => {
-      handleError(error, "Failed to renew membership");
+      handleError(error, "Failed to record the payment");
     },
   });
 
@@ -151,7 +151,7 @@ function AuthenticatedApp() {
     checkInMutation.mutate({ passId, visitedOn });
   };
 
-  const handleLogSession = (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number }) => {
+  const handleLogSession = (data: { passId: string; sessionDate: Date; units: number; costPerUnit?: number; taxRate: number }) => {
     logSessionMutation.mutate(data);
   };
 
@@ -159,11 +159,11 @@ function AuthenticatedApp() {
     addPassMutation.mutate(data);
   };
 
-  const handleExtendPass = (passId: string, data: { additionalClasses: number; additionalCost: number; paidOn: string }) => {
+  const handleExtendPass = (passId: string, data: { additionalClasses: number; additionalCost: number; taxRate: number; paidOn: string }) => {
     extendPassMutation.mutate({ passId, data });
   };
 
-  const handleRenew = (passId: string, data: { amount: number; paidOn: string }) => {
+  const handleRenew = (passId: string, data: { amount: number; taxRate: number; paidOn: string }) => {
     renewMutation.mutate({ passId, data });
   };
 
