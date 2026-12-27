@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DatePaidInput, today } from "./DatePaidInput";
+import { PastDateInput, today } from "./PastDateInput";
 import { type ClassPass } from "@shared/schema";
 
 interface RenewModalProps {
@@ -46,7 +46,7 @@ export function RenewModal({ pass, onClose, onSubmit }: RenewModalProps) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="renewPaidOn">Date Paid</Label>
-            <DatePaidInput id="renewPaidOn" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+            <PastDateInput data-testid="input-paid-on" id="renewPaidOn" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
           </div>
           <div className="flex gap-2 pt-2">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose}>

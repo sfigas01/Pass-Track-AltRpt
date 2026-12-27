@@ -38,7 +38,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query("truncate users, class_passes, usage_sessions, class_bookings cascade");
+  await pool.query("truncate users, class_passes, usage_sessions cascade");
   await pool.query("insert into users (id, email) values ('ana', 'ana@example.com'), ('ben', 'ben@example.com')");
 });
 
@@ -56,6 +56,28 @@ test("each check-in uses one class, and stops at zero", async () => {
   expect((await checkIn()).body.remainingClasses).toBe(0);
   expect((await checkIn()).status).toBe(400);
   expect((await call("GET", `/class-passes/${pass.id}`)).body.remainingClasses).toBe(0);
+});
+
+test("a check-in keeps its date, and visits are listed newest first", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...classPack, totalClasses: 5 });
+  const checkIn = (body?: unknown) => call("POST", `/class-passes/${pass.id}/check-in`, body);
+  await checkIn({ visitedOn: "2025-12-20" });
+  await checkIn();
+  await checkIn({ visitedOn: "2026-01-10" });
+
+  const { body: visits } = await call("GET", `/class-passes/${pass.id}/check-ins`);
+  expect(visits.map((visit: any) => visit.visitedOn)).toEqual([new Date().toISOString().slice(0, 10), "2026-01-10", "2025-12-20"]);
+
+  expect((await checkIn({ visitedOn: "2999-01-01" })).status).toBe(400);
+  expect((await call("GET", `/class-passes/${pass.id}`)).body.remainingClasses).toBe(2);
+});
+
+test("check-ins at the same moment all count, and never go below zero", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...classPack, totalClasses: 5 });
+  const results = await Promise.all(Array.from({ length: 8 }, () => call("POST", `/class-passes/${pass.id}/check-in`)));
+  expect(results.filter((result) => result.status === 200)).toHaveLength(5);
+  expect((await call("GET", `/class-passes/${pass.id}`)).body.remainingClasses).toBe(0);
+  expect((await call("GET", `/class-passes/${pass.id}/check-ins`)).body).toHaveLength(5);
 });
 
 test("extending adds classes and converts dollars to cents", async () => {
@@ -152,6 +174,7 @@ test("nobody can see or change someone else's pass", async () => {
   expect((await call("POST", `/class-passes/${pass.id}/check-in`, undefined, "ben")).status).toBe(404);
   expect((await call("POST", `/class-passes/${pass.id}/extend`, { additionalClasses: 1, additionalCost: 1 }, "ben")).status).toBe(404);
   expect((await call("GET", `/class-passes/${pass.id}/payments`, undefined, "ben")).body).toEqual([]);
+  expect((await call("GET", `/class-passes/${pass.id}/check-ins`, undefined, "ben")).body).toEqual([]);
   expect((await call("DELETE", `/class-passes/${pass.id}`, undefined, "ben")).status).toBe(404);
   expect((await call("GET", "/class-passes", undefined, null)).status).toBe(401);
 });

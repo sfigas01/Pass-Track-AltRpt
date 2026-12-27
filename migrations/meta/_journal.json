@@ -15,6 +15,13 @@
       "when": 1798320175746,
       "tag": "0001_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798327927001,
+      "tag": "0002_check-ins",
+      "breakpoints": true
     }
   ]
 }

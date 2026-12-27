@@ -62,14 +62,18 @@ export const payments = pgTable(
   (table) => [index("payments_pass_id_idx").on(table.passId)],
 );
 
-export const classBookings = pgTable("class_bookings", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  passId: varchar("pass_id").notNull(),
-  className: text("class_name").notNull(),
-  instructorName: text("instructor_name"),
-  classDate: timestamp("class_date").notNull(),
-  checkedIn: timestamp("checked_in").notNull(),
-});
+// Visits made with a class pack, one row per check-in. Visits from before this table existed
+// are only known as a count: totalClasses - remainingClasses - the number of rows here.
+export const checkIns = pgTable(
+  "check_ins",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    passId: varchar("pass_id").notNull().references(() => classPasses.id, { onDelete: 'cascade' }),
+    visitedOn: date("visited_on").notNull(), // calendar day as YYYY-MM-DD
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("check_ins_pass_id_idx").on(table.passId)],
+);
 
 // Usage sessions for usage-based tracking
 export const usageSessions = pgTable("usage_sessions", {
@@ -112,12 +116,12 @@ export const insertClassPassSchema = z.discriminatedUnion('trackingType', [
   usageBasedFields,
 ]);
 
-const EARLIEST_PAID_ON = "2000-01-01";
+const EARLIEST_DAY = "2000-01-01";
 
 // Allows tomorrow in UTC, because it can already be "today" east of the server.
-export const paidOnSchema = z.string().date().refine(
-  (day) => day >= EARLIEST_PAID_ON && day <= new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-  "Date paid must be between 2000 and today",
+export const pastDaySchema = z.string().date().refine(
+  (day) => day >= EARLIEST_DAY && day <= new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+  "Date must be between 2000 and today",
 );
 
 // Schema for updating class passes - only allow specific fields.
@@ -129,11 +133,6 @@ export const updateClassPassSchema = z.object({
   remainingClasses: z.number().min(0).max(999).optional(),
   totalClasses: z.number().min(1).max(999).optional(),
   archived: z.boolean().optional(),
-});
-
-export const insertClassBookingSchema = createInsertSchema(classBookings).omit({
-  id: true,
-  checkedIn: true,
 });
 
 // Insert schema for usage sessions
@@ -156,7 +155,6 @@ export type ClassPass = typeof classPasses.$inferSelect;
 export type InsertClassPass = z.infer<typeof insertClassPassSchema>;
 export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
-export type ClassBooking = typeof classBookings.$inferSelect;
-export type InsertClassBooking = z.infer<typeof insertClassBookingSchema>;
+export type CheckIn = typeof checkIns.$inferSelect;
 export type UsageSession = typeof usageSessions.$inferSelect;
 export type InsertUsageSession = z.infer<typeof insertUsageSessionSchema>;
