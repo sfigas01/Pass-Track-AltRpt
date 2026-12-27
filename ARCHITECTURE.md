@@ -87,6 +87,8 @@ Preferred communication style: Simple, everyday language.
 - **Pass Extensions**: Add additional classes and cost to existing class packs
 - **Dated Visits**: Every class pack check-in is stored in `check_ins` with its day. Visits from before that table existed show as "date not recorded"
 - **Dated Payments**: Every purchase, extension and membership renewal is stored in `payments` with the day it was paid; a pass's `cost` is their total
+- **Spending View**: Totals by calendar year or by season, per activity, with the payments and sessions behind them. Money counts on the day it was paid. The calculation is in `shared/spending.ts`, with no server or screen code
+- **Seasons**: A name, first and last day (both included) and the activities covered. Dates and activity names decide what belongs, so a season holds no passes or payments itself. Two seasons for the same activity can't overlap
 - **Logout**: Secure logout with session cleanup
 
 # Hosting & Operations

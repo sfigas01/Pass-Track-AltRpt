@@ -1,4 +1,4 @@
-import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type Spending, users, classPasses, payments, checkIns, usageSessions } from "@shared/schema";
+import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type Season, type SeasonInput, type Spending, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
 import { db } from "./db";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { eq, and, gt, desc, getTableColumns, sum, count, sql } from "drizzle-orm";
@@ -23,6 +23,12 @@ export interface IStorage {
   archiveClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
   unarchiveClassPass(id: string, userId: string): Promise<ClassPass | undefined>;
   
+  // Seasons - named date ranges for looking at spending
+  getSeasons(userId: string): Promise<Season[]>;
+  createSeason(userId: string, season: SeasonInput): Promise<Season>;
+  updateSeason(id: string, userId: string, season: SeasonInput): Promise<Season | undefined>;
+  deleteSeason(id: string, userId: string): Promise<boolean>;
+
   // Usage session operations - for usage-based tracking
   getUsageSessions(passId: string, userId: string): Promise<UsageSession[]>;
   createUsageSession(passId: string, userId: string, session: InsertUsageSession): Promise<UsageSession>;
@@ -170,6 +176,27 @@ export class DatabaseStorage implements IStorage {
         .where(eq(classPasses.userId, userId)),
     ]);
     return { payments: paid, sessions };
+  }
+
+  async getSeasons(userId: string): Promise<Season[]> {
+    return db.select().from(seasons).where(eq(seasons.userId, userId)).orderBy(desc(seasons.startsOn), seasons.name);
+  }
+
+  async createSeason(userId: string, season: SeasonInput): Promise<Season> {
+    const [created] = await db.insert(seasons).values({ ...season, userId }).returning();
+    return created;
+  }
+
+  async updateSeason(id: string, userId: string, season: SeasonInput): Promise<Season | undefined> {
+    const [updated] = await db.update(seasons).set(season)
+      .where(and(eq(seasons.id, id), eq(seasons.userId, userId))).returning();
+    return updated;
+  }
+
+  async deleteSeason(id: string, userId: string): Promise<boolean> {
+    const deleted = await db.delete(seasons)
+      .where(and(eq(seasons.id, id), eq(seasons.userId, userId))).returning({ id: seasons.id });
+    return deleted.length > 0;
   }
 
   // Uses one class and stores the visit together. Returns undefined when no class is left to use.

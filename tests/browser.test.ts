@@ -118,5 +118,23 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await page.getByRole("button", { name: "Next year" }).click();
   await field("card-spending-Sunrise Yoga").click();
   await field("card-spending-Sunrise Yoga").getByText("Extension").waitFor();
+
+  // Winter golf crosses New Year: the $80 and $90 memberships, and no yoga.
+  await page.getByRole("tab", { name: "Season" }).click();
+  await field("button-new-season").click();
+  await field("input-season-name").fill("Winter 2025–26");
+  await field("input-season-start").fill("2025-11-01");
+  await field("input-season-end").fill("2026-03-31");
+  await page.getByRole("checkbox", { name: "Golf Simulator" }).click();
+  await field("button-save-season").click();
+  await field("text-spending-total").getByText("$170.00").waitFor();
+
+  await field("button-copy-season").click();
+  await field("button-save-season").click();
+  await field("select-season").getByText("Winter 2026–27").waitFor();
+  await field("button-edit-season").click();
+  await field("button-delete-season").click();
+  await field("button-delete-season").click();
+  await field("select-season").getByText("Winter 2025–26").waitFor();
   expect(crashes).toEqual([]);
 }, 60_000);

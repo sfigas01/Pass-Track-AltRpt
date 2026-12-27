@@ -30,10 +30,14 @@ export function useSpending() {
           activity: pass.studioName,
           label: `${session.units} ${pass.unitType}`,
           amount: session.cost,
+          used: { units: session.units, unitType: pass.unitType ?? "units" },
         }];
       }),
     ];
   }, [data, passes]);
 
-  return { entries, isError: passesFailed || spendingFailed };
+  // Every activity by name, whether or not anything has been paid for it yet
+  const activities = Array.from(new Set(passes?.map((pass) => pass.studioName))).sort();
+
+  return { entries, activities, isError: passesFailed || spendingFailed };
 }

@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { calendarYear, summarizeSpending, type SpendEntry } from "@shared/spending";
+import { calendarYear, currentSeason, overlappingSeason, summarizeSpending, type SpendEntry } from "@shared/spending";
+import type { Season } from "@shared/schema";
+import { copyToNextYear } from "../client/src/lib/seasons";
 
 const entry = (day: string, amount: number, activity = "Golf"): SpendEntry =>
   ({ id: `${activity} ${day}`, day, activity, label: "", amount });
@@ -25,4 +27,40 @@ test("spending is grouped by activity, biggest first, newest entry first", () =>
 
 test("a year with nothing paid is zero", () => {
   expect(summarizeSpending(golf, calendarYear(2024))).toEqual({ total: 0, activities: [] });
+});
+
+test("a season counts only its own activities", () => {
+  const entries = [...golf, entry("2026-01-05", 7000, "Yoga")];
+  const winter = { start: "2025-11-01", end: "2026-03-31" };
+  expect(summarizeSpending(entries, winter, ["Golf"]).total).toBe(105000);
+});
+
+test("the all-in rate spreads the membership fee over the hours used", () => {
+  const hours = (day: string, units: number, unitType = "hours") => ({ ...entry(day, units * 5000), used: { units, unitType } });
+  const rate = (entries: SpendEntry[]) => summarizeSpending(entries, calendarYear(2026)).activities[0].allIn;
+  const membership = entry("2026-01-01", 10000);
+
+  expect(rate([membership, hours("2026-01-02", 1.5), hours("2026-01-03", 2.5)])).toEqual({ units: 4, unitType: "hours", costPerUnit: 7500 });
+  expect(rate([membership])).toBeUndefined();
+  expect(rate([hours("2026-01-02", 1), hours("2026-01-03", 1, "visits")])).toBeUndefined();
+});
+
+const winter = { id: "w", name: "Winter 2025–26", startsOn: "2025-11-01", endsOn: "2026-03-31", activities: ["Golf"] } as Season;
+
+test("seasons overlap when they share a day and an activity", () => {
+  expect(overlappingSeason({ ...winter, startsOn: "2026-03-31", endsOn: "2026-05-01" }, [winter])).toBe(winter);
+  expect(overlappingSeason({ ...winter, startsOn: "2026-04-01", endsOn: "2026-05-01" }, [winter])).toBeUndefined();
+  expect(overlappingSeason({ ...winter, activities: ["Yoga"] }, [winter])).toBeUndefined();
+});
+
+test("the season happening today is shown first, otherwise the latest", () => {
+  const next = { ...winter, id: "n", startsOn: "2026-11-01", endsOn: "2027-03-31" };
+  expect(currentSeason([next, winter], "2026-01-10")).toBe(winter);
+  expect(currentSeason([next, winter], "2026-07-01")).toBe(next);
+  expect(currentSeason([], "2026-07-01")).toBeUndefined();
+});
+
+test("copying a season moves its dates and the years in its name", () => {
+  expect(copyToNextYear(winter)).toEqual({ name: "Winter 2026–27", startsOn: "2026-11-01", endsOn: "2027-03-31", activities: ["Golf"] });
+  expect(copyToNextYear({ ...winter, name: "12-week term 2025" }).name).toBe("12-week term 2026");
 });
