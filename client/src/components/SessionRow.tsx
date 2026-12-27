@@ -1,0 +1,69 @@
+import { useId, useState } from "react";
+import { format } from "date-fns";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { singular } from "@/lib/labels";
+import { dollars } from "@/lib/money";
+import type { ClassPass, UsageSession } from "@shared/schema";
+import { EditableRow } from "./EditableRow";
+import { PastDateInput } from "./PastDateInput";
+
+const saved = (session: UsageSession) => ({
+  day: format(new Date(session.sessionDate), "yyyy-MM-dd"),
+  units: String(session.units),
+  rate: (session.costPerUnit / 100).toFixed(2),
+  notes: session.notes ?? "",
+});
+
+export function SessionRow({ pass, session }: { pass: ClassPass; session: UsageSession }) {
+  const id = useId(); // more than one row can be open at once
+  const [values, setValues] = useState(() => saved(session));
+  const set = (field: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setValues({ ...values, [field]: e.target.value });
+  const unitType = pass.unitType ?? "units";
+  const costPerUnit = Math.round(parseFloat(values.rate) * 100);
+
+  return (
+    <EditableRow
+      title={format(new Date(session.sessionDate), "MMM d, yyyy")}
+      detail={`${session.units} ${unitType} at ${dollars(session.costPerUnit)}`}
+      amount={dollars(session.cost)}
+      notes={session.notes}
+      url={`/api/usage-sessions/${session.id}`}
+      canDelete
+      onOpen={() => setValues(saved(session))}
+      correction={() => ({
+        sessionDate: new Date(`${values.day}T12:00:00`), // midday where the user is
+        units: parseFloat(values.units),
+        costPerUnit,
+        notes: values.notes,
+      })}
+    >
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-sessionDay`}>Date</Label>
+        <PastDateInput id={`${id}-sessionDay`} value={values.day} onChange={set("day")} data-testid="input-session-day" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-sessionUnits`} className="capitalize">{unitType}</Label>
+          <Input
+            id={`${id}-sessionUnits`} type="number" inputMode="decimal" min="0.1" max="999" step="any" required
+            value={values.units} onChange={set("units")} data-testid="input-session-units"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-sessionRate`}>$ per {singular(unitType)}</Label>
+          <Input
+            id={`${id}-sessionRate`} type="number" inputMode="decimal" min="0" max="10000" step="0.01" required
+            value={values.rate} onChange={set("rate")} data-testid="input-session-rate"
+          />
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-sessionNotes`}>Notes (optional)</Label>
+        <Input id={`${id}-sessionNotes`} maxLength={1000} value={values.notes} onChange={set("notes")} data-testid="input-session-notes" />
+      </div>
+      <p className="text-sm text-muted-foreground">Cost: {dollars(Math.round(parseFloat(values.units) * costPerUnit) || 0)}</p>
+    </EditableRow>
+  );
+}

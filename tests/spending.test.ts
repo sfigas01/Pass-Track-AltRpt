@@ -4,7 +4,7 @@ import type { Season } from "@shared/schema";
 import { copyToNextYear } from "../client/src/lib/seasons";
 
 const entry = (day: string, amount: number, activity = "Golf"): SpendEntry =>
-  ({ id: `${activity} ${day}`, day, activity, label: "", amount });
+  ({ id: `${activity} ${day}`, passId: activity, day, activity, label: "", amount });
 
 // The example from STE-358: golf runs over winter, with a $100 membership each November.
 const golf = [

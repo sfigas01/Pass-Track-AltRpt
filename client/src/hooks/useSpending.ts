@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
+import { paymentLabel } from "@/lib/labels";
 import type { ClassPass, Spending } from "@shared/schema";
 import type { SpendEntry } from "@shared/spending";
 
@@ -17,15 +18,14 @@ export function useSpending() {
       ...data.payments.flatMap((payment) => {
         const pass = passById.get(payment.passId);
         if (!pass) return [];
-        const firstPayment = pass.trackingType === "usage_based" ? "Membership" : "Class pack";
-        const label = { purchase: firstPayment, extension: "Extension", renewal: "Renewal" }[payment.kind];
-        return [{ id: payment.id, day: payment.paidOn, activity: pass.studioName, label, amount: payment.amount }];
+        return [{ id: payment.id, passId: pass.id, day: payment.paidOn, activity: pass.studioName, label: paymentLabel(pass, payment), amount: payment.amount }];
       }),
       ...data.sessions.flatMap((session) => {
         const pass = passById.get(session.passId);
         if (!pass) return [];
         return [{
           id: session.id,
+          passId: pass.id,
           day: format(new Date(session.sessionDate), "yyyy-MM-dd"),
           activity: pass.studioName,
           label: `${session.units} ${pass.unitType}`,

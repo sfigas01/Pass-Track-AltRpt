@@ -235,3 +235,41 @@ test("seasons are private", async () => {
   expect((await call("POST", "/seasons", winter, "ben")).status).toBe(201);
   expect((await call("GET", "/seasons", undefined, null)).status).toBe(401);
 });
+
+test("correcting a session recalculates its cost, and deleting it removes it", async () => {
+  const { body: pass } = await call("POST", "/class-passes", golf);
+  const { body: session } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  const correction = { sessionDate: "2025-12-20T17:00:00.000Z", units: 2.5, costPerUnit: 4000, notes: "Range" };
+
+  expect((await call("PUT", `/usage-sessions/${session.id}`, correction)).body).toMatchObject({ ...correction, cost: 10000 });
+  expect((await call("PUT", `/usage-sessions/${session.id}`, { ...correction, units: 0 })).status).toBe(400);
+  expect((await call("DELETE", `/usage-sessions/${session.id}`)).status).toBe(204);
+  expect((await call("GET", `/class-passes/${pass.id}/sessions`)).body).toEqual([]);
+});
+
+test("correcting a payment keeps the pass's cost and membership fee in step", async () => {
+  const membership = { ...golf, cost: 8000, membershipFee: 8000, membershipPeriod: "yearly", paidOn: "2025-11-10" };
+  const { body: pass } = await call("POST", "/class-passes", membership);
+  await call("POST", `/class-passes/${pass.id}/renew`, { amount: 9000, paidOn: "2026-11-10" });
+  const { body: [first, renewal] } = await call("GET", `/class-passes/${pass.id}/payments`);
+  const saved = async () => (await call("GET", `/class-passes/${pass.id}`)).body;
+
+  expect((await call("PUT", `/payments/${first.id}`, { amount: 7000, paidOn: "2025-10-01" })).body).toMatchObject({ amount: 7000, paidOn: "2025-10-01" });
+  expect(await saved()).toMatchObject({ cost: 16000, membershipFee: 9000, purchaseDate: "2025-10-01T12:00:00.000Z" });
+
+  await call("PUT", `/payments/${renewal.id}`, { amount: 9500, paidOn: "2026-11-10" });
+  expect(await saved()).toMatchObject({ cost: 16500, membershipFee: 9500, purchaseDate: "2025-10-01T12:00:00.000Z" });
+  expect((await call("PUT", `/payments/${renewal.id}`, { amount: 0, paidOn: "2026-11-10" })).status).toBe(400);
+});
+
+test("nobody else can correct or delete your sessions and payments", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...golf, cost: 8000 });
+  const { body: session } = await call("POST", "/usage-sessions", { passId: pass.id, units: 1 });
+  const { body: [payment] } = await call("GET", `/class-passes/${pass.id}/payments`);
+  const correction = { sessionDate: "2025-12-20T17:00:00.000Z", units: 2, costPerUnit: 1, notes: "" };
+
+  expect((await call("PUT", `/usage-sessions/${session.id}`, correction, "ben")).status).toBe(404);
+  expect((await call("DELETE", `/usage-sessions/${session.id}`, undefined, "ben")).status).toBe(404);
+  expect((await call("PUT", `/payments/${payment.id}`, { amount: 1, paidOn: "2025-12-20" }, "ben")).status).toBe(404);
+  expect((await call("GET", "/class-passes/spending")).body).toEqual({ payments: [payment], sessions: [session] });
+});

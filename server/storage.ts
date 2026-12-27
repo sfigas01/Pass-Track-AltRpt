@@ -1,7 +1,7 @@
-import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type Season, type SeasonInput, type Spending, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
+import { type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type PaymentCorrection, type SessionCorrection, type Season, type SeasonInput, type Spending, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
 import { db } from "./db";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { eq, and, gt, desc, getTableColumns, sum, count, sql } from "drizzle-orm";
+import { eq, and, gt, inArray, desc, getTableColumns, sum, count, sql } from "drizzle-orm";
 
 export interface IStorage {
   // User operations - used by auth
@@ -15,6 +15,7 @@ export interface IStorage {
   extendClassPass(id: string, userId: string, extension: { classes: number; amount: number; paidOn: string }): Promise<ClassPass | undefined>;
   renewMembership(id: string, userId: string, renewal: { amount: number; paidOn: string }): Promise<ClassPass | undefined>;
   getPayments(passId: string, userId: string): Promise<Payment[]>;
+  correctPayment(id: string, userId: string, correction: PaymentCorrection): Promise<Payment | undefined>;
   getSpending(userId: string): Promise<Spending>;
   checkIn(id: string, userId: string, visitedOn: string): Promise<ClassPass | undefined>;
   getCheckIns(passId: string, userId: string): Promise<CheckIn[]>;
@@ -32,8 +33,13 @@ export interface IStorage {
   // Usage session operations - for usage-based tracking
   getUsageSessions(passId: string, userId: string): Promise<UsageSession[]>;
   createUsageSession(passId: string, userId: string, session: InsertUsageSession): Promise<UsageSession>;
+  correctUsageSession(id: string, userId: string, correction: SessionCorrection): Promise<UsageSession | undefined>;
+  deleteUsageSession(id: string, userId: string): Promise<boolean>;
   getUsageAnalytics(passId: string, userId: string): Promise<{ totalUnits: number; totalCost: number; sessionCount: number }>;
 }
+
+// Midday in UTC is the same calendar day in Toronto.
+const middayOn = (day: string) => new Date(`${day}T12:00:00Z`);
 
 export class DatabaseStorage implements IStorage {
   // User operations - used by auth
@@ -79,7 +85,7 @@ export class DatabaseStorage implements IStorage {
       userId: insertPass.userId,
       studioName: insertPass.studioName,
       trackingType: insertPass.trackingType,
-      purchaseDate: new Date(`${insertPass.paidOn}T12:00:00Z`), // midday, so it is the same day in Toronto
+      purchaseDate: middayOn(insertPass.paidOn),
       expirationDate: insertPass.expirationDate,
       cost: insertPass.cost,
       notes: insertPass.notes || null,
@@ -154,6 +160,28 @@ export class DatabaseStorage implements IStorage {
       .from(payments)
       .where(eq(payments.passId, passId))
       .orderBy(payments.paidOn, payments.createdAt);
+  }
+
+  // Keeps the pass in step: its cost, the day it was bought and its current membership fee.
+  async correctPayment(id: string, userId: string, correction: PaymentCorrection): Promise<Payment | undefined> {
+    return db.transaction(async (tx) => {
+      const [pass] = await tx.select(getTableColumns(classPasses)).from(classPasses)
+        .innerJoin(payments, eq(payments.passId, classPasses.id))
+        .where(and(eq(payments.id, id), eq(classPasses.userId, userId)))
+        .for('update');
+      if (!pass) return undefined;
+
+      const [payment] = await tx.update(payments).set(correction).where(eq(payments.id, id)).returning();
+      const passPayments = await tx.select().from(payments)
+        .where(eq(payments.passId, pass.id)).orderBy(desc(payments.createdAt));
+      const isCurrentFee = pass.trackingType === 'usage_based' && passPayments[0].id === id;
+      await tx.update(classPasses).set({
+        cost: passPayments.reduce((total, { amount }) => total + amount, 0),
+        purchaseDate: payment.kind === 'purchase' ? middayOn(payment.paidOn) : pass.purchaseDate,
+        membershipFee: isCurrentFee ? payment.amount : pass.membershipFee,
+      }).where(eq(classPasses.id, pass.id));
+      return payment;
+    });
   }
 
   async updateClassPass(id: string, userId: string, updates: Partial<ClassPass>): Promise<ClassPass | undefined> {
@@ -284,6 +312,24 @@ export class DatabaseStorage implements IStorage {
       .returning();
 
     return usageSession;
+  }
+
+  async correctUsageSession(id: string, userId: string, correction: SessionCorrection): Promise<UsageSession | undefined> {
+    const [session] = await db.update(usageSessions)
+      .set({ ...correction, notes: correction.notes || null, cost: Math.round(correction.units * correction.costPerUnit) })
+      .where(this.ownSession(id, userId)).returning();
+    return session;
+  }
+
+  async deleteUsageSession(id: string, userId: string): Promise<boolean> {
+    const deleted = await db.delete(usageSessions)
+      .where(this.ownSession(id, userId)).returning({ id: usageSessions.id });
+    return deleted.length > 0;
+  }
+
+  private ownSession(id: string, userId: string) {
+    const ownPasses = db.select({ id: classPasses.id }).from(classPasses).where(eq(classPasses.userId, userId));
+    return and(eq(usageSessions.id, id), inArray(usageSessions.passId, ownPasses));
   }
 
   async getUsageAnalytics(passId: string, userId: string): Promise<{ totalUnits: number; totalCost: number; sessionCount: number }> {

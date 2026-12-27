@@ -8,7 +8,7 @@ import { type CheckIn, type ClassPass } from "@shared/schema";
 
 interface PassVisitsProps {
   pass: ClassPass;
-  onAdd: (visitedOn: string) => void;
+  onAdd?: (visitedOn: string) => void;
 }
 
 export function PassVisits({ pass, onAdd }: PassVisitsProps) {
@@ -22,14 +22,14 @@ export function PassVisits({ pass, onAdd }: PassVisitsProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onAdd(visitedOn);
+    onAdd?.(visitedOn);
   };
 
   return (
     <section className="space-y-3">
       <h3 className="font-semibold text-sm">Visits</h3>
 
-      {!!pass.remainingClasses && (
+      {onAdd && !!pass.remainingClasses && (
         <form onSubmit={handleSubmit} className="space-y-2">
           <Label htmlFor="visitedOn">Add a visit from another day</Label>
           <div className="flex gap-2">

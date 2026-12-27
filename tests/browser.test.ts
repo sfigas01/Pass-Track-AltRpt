@@ -136,5 +136,32 @@ test("add, check in, extend, log a session, renew, open details and archive on a
   await field("button-delete-season").click();
   await field("button-delete-season").click();
   await field("select-season").getByText("Winter 2025–26").waitFor();
+
+  // Fix a session and a payment from the spending page: the session belongs to last December.
+  await page.getByRole("tab", { name: "Year" }).click();
+  await field("card-spending-Golf Simulator").click();
+  await field("card-spending-Golf Simulator").getByText("2 hours", { exact: true }).click();
+  await field("section-sessions").getByRole("button", { name: /^Edit/ }).click();
+  await field("input-session-day").fill("2025-12-20");
+  await field("input-session-units").fill("4");
+  await field("button-save-correction").click();
+  await details.getByText("4 hours at $50.00").waitFor();
+  await field("section-payments").getByRole("button", { name: /Membership/ }).click();
+  await field("input-payment-day").fill("2025-10-01");
+  await field("button-save-correction").click();
+  await field("section-payments").getByText("Oct 1, 2025").waitFor();
+  await details.getByRole("button", { name: "Close" }).click();
+
+  // The $80 membership moved out of the season, so $90 + $200 is left.
+  await page.getByRole("tab", { name: "Season" }).click();
+  await field("text-spending-total").getByText("$290.00").waitFor();
+  await field("card-spending-Golf Simulator").click();
+  await field("card-spending-Golf Simulator").getByText("4 hours", { exact: true }).click();
+  await field("section-sessions").getByRole("button", { name: /^Edit/ }).click();
+  await field("button-delete-session").click();
+  await field("button-delete-session").click();
+  await details.getByText("No sessions logged yet.").waitFor();
+  await details.getByRole("button", { name: "Close" }).click();
+  await field("text-spending-total").getByText("$90.00").waitFor();
   expect(crashes).toEqual([]);
 }, 60_000);

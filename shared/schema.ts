@@ -180,12 +180,27 @@ export const insertUsageSessionSchema = createInsertSchema(usageSessions).omit({
   notes: z.string().optional(),
 });
 
+// Corrections send every field, so what was on screen is what gets saved. Amounts are in cents.
+export const sessionCorrectionSchema = z.object({
+  sessionDate: z.coerce.date(),
+  units: z.number().min(0.1).max(999),
+  costPerUnit: z.number().int().min(0).max(1_000_000),
+  notes: z.string().trim().max(1000),
+});
+
+export const paymentCorrectionSchema = z.object({
+  amount: z.number().int().min(1).max(10_000_000),
+  paidOn: pastDaySchema,
+});
+
 export type User = typeof users.$inferSelect;
 export type UpsertUser = typeof users.$inferInsert;
 export type ClassPass = typeof classPasses.$inferSelect;
 export type InsertClassPass = z.infer<typeof insertClassPassSchema>;
 export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
+export type PaymentCorrection = z.infer<typeof paymentCorrectionSchema>;
+export type SessionCorrection = z.infer<typeof sessionCorrectionSchema>;
 export type CheckIn = typeof checkIns.$inferSelect;
 export type Season = typeof seasons.$inferSelect;
 export type SeasonInput = z.infer<typeof seasonSchema>;

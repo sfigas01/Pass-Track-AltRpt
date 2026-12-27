@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, seasonSchema } from "@shared/schema";
+import { insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, paymentCorrectionSchema, seasonSchema, sessionCorrectionSchema } from "@shared/schema";
 import { canRenew, overlappingSeason } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
@@ -265,6 +265,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // PUT /api/payments/:id - Correct a payment's day or amount
+  app.put("/api/payments/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const correction = paymentCorrectionSchema.parse(req.body);
+      const payment = await storage.correctPayment(req.params.id, req.user.claims.sub, correction);
+      if (!payment) {
+        return res.status(404).json({ message: "Payment not found" });
+      }
+      res.json(payment);
+    } catch (error) {
+      console.error("Error correcting payment");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to correct payment" });
+    }
+  });
+
   // POST /api/class-passes/:id/archive - Archive a class pass
   app.post("/api/class-passes/:id/archive", isAuthenticated, async (req: any, res) => {
     try {
@@ -412,6 +430,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
+  // PUT /api/usage-sessions/:id - Correct a session; its cost is worked out again
+  app.put("/api/usage-sessions/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const correction = sessionCorrectionSchema.parse(req.body);
+      const session = await storage.correctUsageSession(req.params.id, req.user.claims.sub, correction);
+      if (!session) {
+        return res.status(404).json({ message: "Session not found" });
+      }
+      res.json(session);
+    } catch (error) {
+      console.error("Error correcting usage session");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to correct usage session" });
+    }
+  });
+
+  // DELETE /api/usage-sessions/:id - Delete a session (user's own only)
+  app.delete("/api/usage-sessions/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      if (!(await storage.deleteUsageSession(req.params.id, req.user.claims.sub))) {
+        return res.status(404).json({ message: "Session not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting usage session");
+      res.status(500).json({ message: "Failed to delete usage session" });
+    }
+  });
+
   // GET /api/class-passes/:passId/sessions - Get all usage sessions for a pass
   app.get("/api/class-passes/:passId/sessions", isAuthenticated, async (req: any, res) => {
     try {
