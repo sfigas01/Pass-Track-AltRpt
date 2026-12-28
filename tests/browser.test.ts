@@ -248,3 +248,42 @@ test("load a prepaid pass, add courses, play from the balance and add money", as
   await card.getByRole("button", { name: "Details" }).click();
   await field("section-by-course").getByText("3 rounds, $210.00 of balance").waitFor();
 }, 60_000);
+
+test("a membership with free hours each week charges only the extra hours", async () => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    extraHTTPHeaders: { "x-test-user": "ana" },
+    timezoneId: "America/Toronto", // free hours go by Ontario days
+  });
+  page.setDefaultTimeout(10_000);
+  const field = (id: string) => page.getByTestId(id);
+  const card = page.locator("[data-testid^=card-pass-]", { hasText: "Maple" });
+  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+
+  await field("button-add-pass").click();
+  await field("tab-usage-based").click();
+  await field("input-studio-name").fill("Maple");
+  await field("select-unit-type").click();
+  await page.getByRole("option", { name: "Hours" }).click();
+  await field("input-cost-per-unit").fill("50");
+  await field("input-membership-fee").fill("500");
+  await field("input-new-weekly-free").fill("2");
+  await field("checkbox-does-not-expire").click();
+  await field("button-save-pass").click();
+  await card.getByText("2 of 2 hours left").waitFor();
+
+  await card.getByText("Log Session").click();
+  await field("input-units-used").fill("3");
+  await field("text-free-units").getByText("2 free").waitFor();
+  await field("text-with-tax").getByText("$56.50").waitFor();
+  await field("button-save-session").click();
+  await card.getByText("0 of 2 hours left").waitFor();
+  await card.getByText("$56.50").waitFor();
+
+  await card.getByText("Details").click();
+  await page.getByText("3 hours at $50.00 + 13% tax, 2 free").waitFor();
+  await field("button-edit-weekly-free").click();
+  await field("input-weekly-free").fill("2.5");
+  await field("button-save-weekly-free").click();
+  await field("section-sessions").getByText("$28.25").waitFor();
+}, 60_000);

@@ -10,6 +10,8 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { TaxField } from "./TaxField";
 import { dollars, toRate } from "@/lib/money";
+import { useSessions } from "@/hooks/useSessions";
+import { shareFreeUnits } from "@shared/free-units";
 import { sessionCost } from "@shared/tax";
 import { type ClassPass } from "@shared/schema";
 
@@ -28,6 +30,8 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
   const [chosenTaxRate, setChosenTaxRate] = useState<string>();
   const typedTaxRate = chosenTaxRate ?? String(pass?.taxRate ?? 0);
   const taxRate = toRate(typedTaxRate);
+
+  const { data: sessions } = useSessions(pass, !!pass?.weeklyFreeUnits);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,8 +69,11 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
     ? parseFloat(costPerUnitOverride)
     : ((pass.costPerUnit || 0) / 100);
   
+  const units = parseFloat(unitsUsed) || 0;
+  const freeUnits = shareFreeUnits(pass, [...(sessions ?? []), { id: "new", units, sessionDate, createdAt: new Date() }]).get("new") ?? 0;
   const calculatedCost = sessionCost({
-    units: parseFloat(unitsUsed) || 0,
+    units,
+    freeUnits,
     costPerUnit: Math.round(effectiveCostPerUnit * 100),
     taxRate,
   });
@@ -152,6 +159,12 @@ export function LogSessionModal({ open, onOpenChange, pass, onSubmit }: LogSessi
               Default: ${((pass.costPerUnit || 0) / 100).toFixed(2)} per {pass.unitType ? pass.unitType.slice(0, -1) : 'unit'}
             </p>
           </div>
+
+          {freeUnits > 0 && (
+            <p className="text-sm" data-testid="text-free-units">
+              <span className="font-medium">{freeUnits} free</span> this week, {Number((units - freeUnits).toFixed(3))} to pay for
+            </p>
+          )}
 
           <TaxField rate={typedTaxRate} onChange={setChosenTaxRate} total={dollars(calculatedCost)} />
 

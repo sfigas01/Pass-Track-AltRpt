@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { plusTax, singular } from "@/lib/labels";
 import { dollars, toCents, toRate } from "@/lib/money";
 import type { ClassPass, UsageSession } from "@shared/schema";
+import { shareFreeUnits } from "@shared/free-units";
 import { sessionCost } from "@shared/tax";
 import { EditableRow } from "./EditableRow";
 import { PastDateInput } from "./PastDateInput";
@@ -18,25 +19,27 @@ const saved = (session: UsageSession) => ({
   notes: session.notes ?? "",
 });
 
-export function SessionRow({ pass, session }: { pass: ClassPass; session: UsageSession }) {
+export function SessionRow({ pass, session, sessions }: { pass: ClassPass; session: UsageSession; sessions: UsageSession[] }) {
   const id = useId(); // more than one row can be open at once
   const [values, setValues] = useState(() => saved(session));
   const set = (field: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setValues({ ...values, [field]: e.target.value });
   const unitType = pass.unitType ?? "units";
   const price = { units: parseFloat(values.units) || 0, costPerUnit: toCents(values.rate), taxRate: toRate(values.taxRate) };
+  const sessionDate = new Date(`${values.day || saved(session).day}T12:00:00`); // midday where the user is
+  const freeUnits = shareFreeUnits(pass, sessions.map((other) => (other.id === session.id ? { ...session, units: price.units, sessionDate } : other))).get(session.id);
 
   return (
     <EditableRow
       title={format(new Date(session.sessionDate), "MMM d, yyyy")}
-      detail={`${session.units} ${unitType} at ${dollars(session.costPerUnit)}${plusTax(session.taxRate)}`}
+      detail={`${session.units} ${unitType} at ${dollars(session.costPerUnit)}${plusTax(session.taxRate)}${session.freeUnits ? `, ${session.freeUnits} free` : ""}`}
       amount={dollars(session.cost)}
       notes={session.notes}
       url={`/api/usage-sessions/${session.id}`}
       deleteUrl={`/api/usage-sessions/${session.id}`}
       onOpen={() => setValues(saved(session))}
       correction={() => ({
-        sessionDate: new Date(`${values.day}T12:00:00`), // midday where the user is
+        sessionDate,
         ...price,
         notes: values.notes,
       })}
@@ -64,7 +67,7 @@ export function SessionRow({ pass, session }: { pass: ClassPass; session: UsageS
       <TaxField
         rate={values.taxRate}
         onChange={(taxRate) => setValues({ ...values, taxRate })}
-        total={dollars(sessionCost(price))}
+        total={dollars(sessionCost({ ...price, freeUnits }))}
       />
       <div className="space-y-2">
         <Label htmlFor={`${id}-sessionNotes`}>Notes (optional)</Label>

@@ -50,6 +50,8 @@ export const classPasses = pgTable("class_passes", {
   costPerUnit: integer("cost_per_unit"), // cost per hour/session in cents, before tax
   membershipFee: integer("membership_fee"), // yearly/monthly membership fee in cents, tax included
   membershipPeriod: text("membership_period"), // 'yearly', 'monthly', 'one_time'
+  weeklyFreeUnits: doublePrecision("weekly_free_units").notNull().default(0), // included each week from Monday, see shared/free-units.ts
+  weeklyFreeFrom: date("weekly_free_from"), // first day they count; earlier sessions are charged in full
   
   // Prepaid fields (only used when trackingType = 'prepaid'). The balance is worked out in shared/balance.ts.
   freeRounds: integer("free_rounds").notNull().default(0),
@@ -99,7 +101,8 @@ export const usageSessions = pgTable("usage_sessions", {
   units: doublePrecision("units").notNull(), // decimal units (e.g., 2.5 hours)
   costPerUnit: integer("cost_per_unit").notNull(), // actual rate used for this session in cents, before tax (can be overridden)
   taxRate: doublePrecision("tax_rate").notNull().default(0), // percent; 0 also covers sessions from before tax was recorded
-  cost: integer("cost").notNull(), // auto-calculated cost in cents (units * costPerUnit, plus tax)
+  freeUnits: doublePrecision("free_units").notNull().default(0), // the part of units covered by the pass's weekly free units
+  cost: integer("cost").notNull(), // auto-calculated cost in cents (units that aren't free * costPerUnit, plus tax)
   paidFrom: text("paid_from").$type<PaidFrom>().notNull().default("extra"),
   balanceUsed: integer("balance_used").notNull().default(0), // cents taken from a prepaid balance, before tax
   course: text("course"),
@@ -141,6 +144,8 @@ const classPackFields = z.object({
   trackingType: z.literal('class_pack'),
 });
 
+const weeklyFreeUnitsSchema = z.number().min(0).max(168);
+
 // Insert schema for usage-based type
 const usageBasedFields = z.object({
   studioName: z.string().min(1).max(100),
@@ -148,6 +153,7 @@ const usageBasedFields = z.object({
   costPerUnit: z.number().min(0),
   membershipFee: z.number().min(0).optional(),
   membershipPeriod: z.enum(['yearly', 'monthly', 'one_time']).optional(),
+  weeklyFreeUnits: weeklyFreeUnitsSchema.default(0), // counted from the day it was paid
   cost: z.number().min(0), // same as the membership fee
   notes: z.string().optional(),
   expirationDate: z.date().optional(),
@@ -198,6 +204,11 @@ const seasonDaySchema = z.string().date().refine(
   "Date must be between 2000 and 2100",
 );
 
+export const weeklyFreeSchema = z.object({
+  weeklyFreeUnits: weeklyFreeUnitsSchema,
+  weeklyFreeFrom: seasonDaySchema,
+});
+
 export const seasonSchema = z.object({
   name: z.string().trim().min(1).max(100),
   startsOn: seasonDaySchema,
@@ -223,6 +234,7 @@ export const insertUsageSessionSchema = createInsertSchema(usageSessions).omit({
   cost: true, // auto-calculated from units * costPerUnit
   costPerUnit: true, // optional override, defaults to pass.costPerUnit
   taxRate: true, // optional override, defaults to pass.taxRate
+  freeUnits: true, // worked out from the week's other sessions
   paidFrom: true, // these four belong to rounds, see roundSchema
   balanceUsed: true,
   course: true,
@@ -277,6 +289,7 @@ export type UpdateClassPass = z.infer<typeof updateClassPassSchema>;
 export type Payment = typeof payments.$inferSelect;
 export type PaymentCorrection = z.infer<typeof paymentCorrectionSchema>;
 export type AddTax = z.infer<typeof addTaxSchema>;
+export type WeeklyFree = z.infer<typeof weeklyFreeSchema>;
 export type Round = z.infer<typeof roundSchema>;
 export type SessionCorrection = z.infer<typeof sessionCorrectionSchema>;
 export type CheckIn = typeof checkIns.$inferSelect;
