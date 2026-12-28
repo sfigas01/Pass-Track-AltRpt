@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { plusTax, singular } from "@/lib/labels";
+import { useSessions } from "@/hooks/useSessions";
 import { dollars } from "@/lib/money";
 import { CoursesEditor } from "./CoursesEditor";
 import { PassVisits } from "./PassVisits";
@@ -9,8 +10,9 @@ import { PaymentRow } from "./PaymentRow";
 import { PrepaidSummary } from "./PrepaidSummary";
 import { RoundRow } from "./RoundRow";
 import { SessionRow } from "./SessionRow";
+import { WeeklyFreeEditor } from "./WeeklyFreeEditor";
 import { roundsByCourse } from "@shared/balance";
-import { type ClassPass, type Payment, type UsageSession } from "@shared/schema";
+import { type ClassPass, type Payment } from "@shared/schema";
 
 interface PassDetailsModalProps {
   pass: ClassPass;
@@ -51,10 +53,7 @@ function passFacts(pass: ClassPass): [label: string, value: string][] {
 export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModalProps) {
   const isPrepaid = pass.trackingType === "prepaid";
   const isUsageBased = pass.trackingType === "usage_based";
-  const { data: sessions, isError } = useQuery<UsageSession[]>({
-    queryKey: ["/api/class-passes", pass.id, "sessions"],
-    enabled: isUsageBased || isPrepaid,
-  });
+  const { data: sessions, isError } = useSessions(pass, isUsageBased || isPrepaid);
   const { data: payments, isError: paymentsFailed } = useQuery<Payment[]>({
     queryKey: ["/api/class-passes", pass.id, "payments"],
   });
@@ -81,6 +80,7 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
         {pass.notes && <p className="text-sm whitespace-pre-wrap break-words p-3 bg-muted/30 rounded-md">{pass.notes}</p>}
 
         {isPrepaid && <CoursesEditor pass={pass} />}
+        {isUsageBased && <WeeklyFreeEditor pass={pass} />}
 
         {isPrepaid && !!sessions?.length && (
           <section className="space-y-2" data-testid="section-by-course">
@@ -118,7 +118,7 @@ export function PassDetailsModal({ pass, onClose, onAddVisit }: PassDetailsModal
             <ul className="divide-y">
               {sessions && [...sessions].reverse().map((session) => isPrepaid
                 ? <RoundRow key={session.id} pass={pass} round={session} />
-                : <SessionRow key={session.id} pass={pass} session={session} />)}
+                : <SessionRow key={session.id} pass={pass} session={session} sessions={sessions} />)}
             </ul>
           </section>
         )}

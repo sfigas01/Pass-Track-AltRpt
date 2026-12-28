@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { RoundRefused, storage } from "./storage";
 import { isDatabaseUpToDate } from "./health";
-import { addTaxSchema, insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, coursesSchema, paymentCorrectionSchema, roundSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema } from "@shared/schema";
+import { addTaxSchema, insertClassPassSchema, updateClassPassSchema, insertUsageSessionSchema, pastDaySchema, coursesSchema, paymentCorrectionSchema, roundSchema, seasonSchema, sessionCorrectionSchema, taxRateSchema, weeklyFreeSchema } from "@shared/schema";
 import { canRenew, overlappingSeason } from "@shared/spending";
 import { setupAuth, isAuthenticated } from "./auth";
 import { z } from "zod";
@@ -273,6 +273,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Invalid input data", errors: error.errors });
       }
       res.status(500).json({ message: "Failed to save courses" });
+    }
+  });
+
+  // PUT /api/class-passes/:id/weekly-free - Set the free hours each week; sessions are worked out again
+  app.put("/api/class-passes/:id/weekly-free", isAuthenticated, async (req: any, res) => {
+    try {
+      const pass = await storage.setWeeklyFree(req.params.id, req.user.claims.sub, weeklyFreeSchema.parse(req.body));
+      if (!pass) {
+        return res.status(404).json({ message: "Pay-per-use pass not found" });
+      }
+      res.json(pass);
+    } catch (error) {
+      console.error("Error saving weekly free hours");
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to save weekly free hours" });
     }
   });
 

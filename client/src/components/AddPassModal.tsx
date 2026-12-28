@@ -35,6 +35,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
   const [doesNotExpire, setDoesNotExpire] = useState(false);
   const [costDisplayValue, setCostDisplayValue] = useState('');
   const [membershipFeeValue, setMembershipFeeValue] = useState('');
+  const [weeklyFreeValue, setWeeklyFreeValue] = useState('');
   const [costPerUnitValue, setCostPerUnitValue] = useState('');
   const [taxRate, setTaxRate] = useState(String(DEFAULT_TAX_RATE));
   const [chosenPaidOn, setChosenPaidOn] = useState<string>();
@@ -105,6 +106,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
         costPerUnit: costPerUnitCents,
         membershipFee: membershipFeeCents > 0 ? membershipFeeCents : undefined,
         membershipPeriod: membershipFeeCents > 0 && formData.membershipPeriod ? formData.membershipPeriod : undefined,
+        weeklyFreeUnits: parseFloat(weeklyFreeValue) || 0,
         cost: membershipFeeCents, // Store membership fee in cost field (can be 0)
         taxRate: toRate(taxRate),
         notes: formData.notes || undefined,
@@ -121,6 +123,7 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
     setDoesNotExpire(false);
     setCostDisplayValue('');
     setMembershipFeeValue('');
+    setWeeklyFreeValue('');
     setCostPerUnitValue('');
     setTaxRate(String(DEFAULT_TAX_RATE));
     setChosenPaidOn(undefined);
@@ -294,6 +297,22 @@ export function AddPassModal({ open, onOpenChange, onSubmit, children }: AddPass
                   </Select>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <Label htmlFor="newWeeklyFree">Free {formData.unitType || 'units'} each week (Optional)</Label>
+                <Input
+                  id="newWeeklyFree"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="168"
+                  step="any"
+                  placeholder="0"
+                  value={weeklyFreeValue}
+                  onChange={(e) => setWeeklyFreeValue(e.target.value)}
+                  data-testid="input-new-weekly-free"
+                />
+              </div>
             </>
           )}
 

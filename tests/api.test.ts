@@ -378,3 +378,57 @@ test("tax is added only to the chosen entries that have none, and only once", as
   expect((await call("GET", `/class-passes/${pass.id}`)).body).toMatchObject({ cost: 9040, membershipFee: 9040, taxRate: 13, costPerUnit: 5000 });
   expect((await call("POST", "/class-passes/add-tax", { ...selection, taxRate: 0 })).status).toBe(400);
 });
+
+// December 21, 2026 is a Monday.
+test("a week's free hours are used first, and every change works the week out again", async () => {
+  const { body: pass } = await call("POST", "/class-passes", {
+    ...golf, costPerUnit: 5000, cost: 50000, membershipFee: 50000, membershipPeriod: "yearly", taxRate: 13, weeklyFreeUnits: 2, paidOn: "2026-12-01",
+  });
+  expect(pass).toMatchObject({ weeklyFreeUnits: 2, weeklyFreeFrom: "2026-12-01" });
+  const log = async (sessionDate: string, units: number) => (await call("POST", "/usage-sessions", { passId: pass.id, units, sessionDate })).body;
+  const charged = async () => {
+    const { body } = await call("GET", `/class-passes/${pass.id}/sessions`);
+    return body.map((session: any) => [session.freeUnits, session.cost]);
+  };
+
+  // 3 hours in one week costs exactly 1 hour
+  const wednesday = await log("2026-12-23T17:00:00Z", 3);
+  expect(wednesday).toMatchObject({ freeUnits: 2, cost: 5650 });
+
+  // 9 PM on Sunday in Ontario is already Monday in UTC, but belongs to the old week
+  await log("2026-12-28T02:00:00Z", 1);
+  await log("2026-12-28T17:00:00Z", 1.5);
+  expect(await charged()).toEqual([[2, 5650], [0, 5650], [1.5, 0]]);
+
+  // An earlier session in the week takes the free hours first
+  const monday = await log("2026-12-21T17:00:00Z", 0.5);
+  expect(await charged()).toEqual([[0.5, 0], [1.5, 8475], [0, 5650], [1.5, 0]]);
+  await call("PUT", `/usage-sessions/${monday.id}`, { sessionDate: "2026-12-14T17:00:00Z", units: 0.5, costPerUnit: 5000, taxRate: 13, notes: "" });
+  expect(await charged()).toEqual([[0.5, 0], [2, 5650], [0, 5650], [1.5, 0]]);
+  await call("DELETE", `/usage-sessions/${wednesday.id}`);
+  expect(await charged()).toEqual([[0.5, 0], [1, 0], [1.5, 0]]);
+});
+
+test("free hours can be added to an existing pass from a chosen day", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...golf, costPerUnit: 5000 });
+  for (const sessionDate of ["2026-12-15T17:00:00Z", "2026-12-22T17:00:00Z"]) {
+    await call("POST", "/usage-sessions", { passId: pass.id, units: 3, sessionDate });
+  }
+  const costs = async () => (await call("GET", `/class-passes/${pass.id}/sessions`)).body.map((session: any) => session.cost);
+  const plan = { weeklyFreeUnits: 2, weeklyFreeFrom: "2026-12-21" };
+  const set = (change = {}, user = "ana") => call("PUT", `/class-passes/${pass.id}/weekly-free`, { ...plan, ...change }, user);
+
+  expect((await set({}, "ben")).status).toBe(404);
+  expect(await costs()).toEqual([15000, 15000]);
+  expect((await set()).body).toMatchObject(plan);
+  expect(await costs()).toEqual([15000, 5000]);
+  expect((await set({ weeklyFreeUnits: -1 })).status).toBe(400);
+  await set({ weeklyFreeUnits: 0 });
+  expect(await costs()).toEqual([15000, 15000]);
+});
+
+test("two sessions at the same moment can't use the same free hours", async () => {
+  const { body: pass } = await call("POST", "/class-passes", { ...golf, costPerUnit: 5000, weeklyFreeUnits: 2, paidOn: "2026-12-01" });
+  await Promise.all([1, 2, 3].map(() => call("POST", "/usage-sessions", { passId: pass.id, units: 2, sessionDate: "2026-12-23T17:00:00Z" })));
+  expect((await call("GET", `/class-passes/${pass.id}/analytics`)).body.totalCost).toBe(20000);
+});

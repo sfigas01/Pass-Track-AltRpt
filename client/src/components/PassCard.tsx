@@ -5,6 +5,7 @@ import { Progress } from "@/components/ui/progress";
 import { Calendar, MapPin, Users, Clock, Plus, Archive, DollarSign } from "lucide-react";
 import { type ClassPass } from "@shared/schema";
 import { PrepaidSummary } from "./PrepaidSummary";
+import { WeeklyFreeSummary } from "./WeeklyFreeSummary";
 import { plusTax, singular } from "@/lib/labels";
 import { canRenew } from "@shared/spending";
 import { differenceInDays, format } from "date-fns";
@@ -85,11 +86,11 @@ export function PassCard({ pass, onCheckIn, onViewDetails, onExtend, onRenew, on
         {/* Progress or Usage Info */}
         {isPrepaid ? <PrepaidSummary pass={pass} /> : isUsageBased ? (
           <div className="space-y-2 p-3 bg-muted/30 rounded-md">
-            <div className="flex items-center justify-between">
+            {pass.weeklyFreeUnits > 0 ? <WeeklyFreeSummary pass={pass} /> : (
               <p className="text-sm text-muted-foreground">
                 Track usage by logging sessions
               </p>
-            </div>
+            )}
             {analytics && analytics.totalCost > 0 && (
               <div className="flex items-center gap-2 pt-2 border-t border-muted">
                 <DollarSign className="w-4 h-4 text-primary" />

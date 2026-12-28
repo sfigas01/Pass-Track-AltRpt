@@ -1,5 +1,6 @@
-import { type AddTax, type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type PaymentCorrection, type Round, type SessionCorrection, type Season, type SeasonInput, type Spending, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
+import { type AddTax, type User, type UpsertUser, type ClassPass, type InsertClassPass, type CheckIn, type UsageSession, type InsertUsageSession, type Payment, type PaymentCorrection, type Round, type SessionCorrection, type Season, type SeasonInput, type Spending, type WeeklyFree, users, classPasses, payments, checkIns, seasons, usageSessions } from "@shared/schema";
 import { prepaidBalance } from "@shared/balance";
+import { shareFreeUnits } from "@shared/free-units";
 import { sessionCost, withTax } from "@shared/tax";
 import { db } from "./db";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
@@ -25,6 +26,7 @@ export interface IStorage {
   renewMembership(id: string, userId: string, renewal: NewPayment): Promise<ClassPass | undefined>;
   addTax(userId: string, selection: AddTax): Promise<void>;
   addToBalance(id: string, userId: string, payment: NewPayment): Promise<ClassPass | undefined>;
+  setWeeklyFree(id: string, userId: string, plan: WeeklyFree): Promise<ClassPass | undefined>;
   logRound(passId: string, userId: string, round: Round): Promise<UsageSession | undefined>;
   correctRound(id: string, userId: string, round: Round): Promise<UsageSession | undefined>;
   getPayments(passId: string, userId: string): Promise<Payment[]>;
@@ -122,6 +124,8 @@ export class DatabaseStorage implements IStorage {
         costPerUnit: insertPass.costPerUnit,
         membershipFee: insertPass.membershipFee ? withTax(insertPass.membershipFee, insertPass.taxRate) : null,
         membershipPeriod: insertPass.membershipPeriod || null,
+        weeklyFreeUnits: insertPass.weeklyFreeUnits,
+        weeklyFreeFrom: insertPass.weeklyFreeUnits ? insertPass.paidOn : null,
       };
     }
 
@@ -152,6 +156,16 @@ export class DatabaseStorage implements IStorage {
     return this.recordPayment(id, userId, { kind: 'top_up', ...payment }, {});
   }
 
+  async setWeeklyFree(id: string, userId: string, plan: WeeklyFree): Promise<ClassPass | undefined> {
+    return db.transaction(async (tx) => {
+      const [pass] = await tx.update(classPasses).set(plan)
+        .where(and(eq(classPasses.id, id), eq(classPasses.userId, userId), eq(classPasses.trackingType, 'usage_based')))
+        .returning();
+      if (pass) await this.settleFreeUnits(tx, pass);
+      return pass;
+    });
+  }
+
   async logRound(passId: string, userId: string, round: Round): Promise<UsageSession | undefined> {
     return db.transaction(async (tx) => {
       const [pass] = await tx.select().from(classPasses)
@@ -166,11 +180,8 @@ export class DatabaseStorage implements IStorage {
 
   async correctRound(id: string, userId: string, round: Round): Promise<UsageSession | undefined> {
     return db.transaction(async (tx) => {
-      const [pass] = await tx.select(getTableColumns(classPasses)).from(classPasses)
-        .innerJoin(usageSessions, eq(usageSessions.passId, classPasses.id))
-        .where(and(eq(usageSessions.id, id), eq(classPasses.userId, userId), eq(classPasses.trackingType, 'prepaid')))
-        .for('update');
-      if (!pass) return undefined;
+      const pass = await this.lockPassOf(tx, id, userId);
+      if (pass?.trackingType !== 'prepaid') return undefined;
       const [session] = await tx.update(usageSessions)
         .set(await this.settleRound(tx, pass, round, id)).where(eq(usageSessions.id, id)).returning();
       return session;
@@ -389,51 +400,71 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createUsageSession(passId: string, userId: string, session: InsertUsageSession): Promise<UsageSession> {
-    // Verify the pass belongs to the user and is usage-based
-    const pass = await this.getClassPass(passId, userId);
-    if (!pass || pass.trackingType !== 'usage_based') {
-      throw new Error('Invalid pass or not a usage-based tracking pass');
-    }
+    return db.transaction(async (tx) => {
+      // Verify the pass belongs to the user and is usage-based
+      const [pass] = await tx.select().from(classPasses)
+        .where(and(eq(classPasses.id, passId), eq(classPasses.userId, userId), eq(classPasses.trackingType, 'usage_based')))
+        .for('update');
+      if (!pass) {
+        throw new Error('Invalid pass or not a usage-based tracking pass');
+      }
 
-    // Use override costPerUnit if provided, otherwise use the pass's default rate
-    const costPerUnit = session.costPerUnit ?? pass.costPerUnit ?? 0;
-    
-    const taxRate = session.taxRate ?? pass.taxRate;
-    const cost = sessionCost({ units: session.units, costPerUnit, taxRate });
-
-    const [usageSession] = await db
-      .insert(usageSessions)
-      .values({
-        passId,
-        sessionDate: session.sessionDate,
+      const price = {
         units: session.units,
-        costPerUnit,
-        taxRate,
-        cost,
-        notes: session.notes || null,
-      })
-      .returning();
-
-    return usageSession;
+        costPerUnit: session.costPerUnit ?? pass.costPerUnit ?? 0, // the pass's rate unless overridden
+        taxRate: session.taxRate ?? pass.taxRate,
+      };
+      const [created] = await tx.insert(usageSessions)
+        .values({ passId, sessionDate: session.sessionDate, ...price, cost: sessionCost(price), notes: session.notes || null })
+        .returning();
+      return (await this.settleFreeUnits(tx, pass)).get(created.id) ?? created;
+    });
   }
 
   async correctUsageSession(id: string, userId: string, correction: SessionCorrection): Promise<UsageSession | undefined> {
-    const [session] = await db.update(usageSessions)
-      .set({ ...correction, notes: correction.notes || null, cost: sessionCost(correction) })
-      .where(this.ownSession(id, userId, 'usage_based')).returning();
-    return session;
+    return db.transaction(async (tx) => {
+      const pass = await this.lockPassOf(tx, id, userId);
+      if (pass?.trackingType !== 'usage_based') return undefined;
+      const [session] = await tx.update(usageSessions)
+        .set({ ...correction, notes: correction.notes || null, freeUnits: 0, cost: sessionCost(correction) })
+        .where(eq(usageSessions.id, id)).returning();
+      return (await this.settleFreeUnits(tx, pass)).get(id) ?? session;
+    });
   }
 
   async deleteUsageSession(id: string, userId: string): Promise<boolean> {
-    const deleted = await db.delete(usageSessions)
-      .where(this.ownSession(id, userId)).returning({ id: usageSessions.id });
-    return deleted.length > 0;
+    return db.transaction(async (tx) => {
+      const pass = await this.lockPassOf(tx, id, userId);
+      if (!pass) return false;
+      await tx.delete(usageSessions).where(eq(usageSessions.id, id));
+      if (pass.trackingType === 'usage_based') await this.settleFreeUnits(tx, pass);
+      return true;
+    });
   }
 
-  private ownSession(id: string, userId: string, trackingType?: string) {
-    const ownPasses = db.select({ id: classPasses.id }).from(classPasses)
-      .where(and(eq(classPasses.userId, userId), trackingType ? eq(classPasses.trackingType, trackingType) : undefined));
-    return and(eq(usageSessions.id, id), inArray(usageSessions.passId, ownPasses));
+  private async lockPassOf(tx: Transaction, sessionId: string, userId: string): Promise<ClassPass | undefined> {
+    const [pass] = await tx.select(getTableColumns(classPasses)).from(classPasses)
+      .innerJoin(usageSessions, eq(usageSessions.passId, classPasses.id))
+      .where(and(eq(usageSessions.id, sessionId), eq(classPasses.userId, userId)))
+      .for('update');
+    return pass;
+  }
+
+  // Shares out each week's free units again and returns the sessions that changed. Others keep the cost they were saved with.
+  // The caller holds a lock on the pass, so two sessions can't use the same free units.
+  private async settleFreeUnits(tx: Transaction, pass: ClassPass): Promise<Map<string, UsageSession>> {
+    const sessions = await tx.select().from(usageSessions).where(eq(usageSessions.passId, pass.id));
+    const free = shareFreeUnits(pass, sessions);
+    const changed = new Map<string, UsageSession>();
+    for (const session of sessions) {
+      const freeUnits = free.get(session.id) ?? 0;
+      if (freeUnits === session.freeUnits) continue;
+      const [updated] = await tx.update(usageSessions)
+        .set({ freeUnits, cost: sessionCost({ ...session, freeUnits }) })
+        .where(eq(usageSessions.id, session.id)).returning();
+      changed.set(updated.id, updated);
+    }
+    return changed;
   }
 
   async getUsageAnalytics(passId: string, userId: string): Promise<{ totalUnits: number; totalCost: number; sessionCount: number }> {

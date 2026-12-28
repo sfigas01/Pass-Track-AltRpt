@@ -9,5 +9,5 @@ export const withTax = (cents: number, taxRate: number) => Math.round((cents * f
 // Gives back exactly the amount that withTax was given.
 export const beforeTax = (cents: number, taxRate: number) => Math.round((cents * scale) / factor(taxRate));
 
-export const sessionCost = ({ units, costPerUnit, taxRate }: { units: number; costPerUnit: number; taxRate: number }) =>
-  withTax(Math.round(units * costPerUnit), taxRate);
+export const sessionCost = ({ units, freeUnits = 0, costPerUnit, taxRate }: { units: number; freeUnits?: number; costPerUnit: number; taxRate: number }) =>
+  withTax(Math.round((units - freeUnits) * costPerUnit), taxRate);

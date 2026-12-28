@@ -36,7 +36,7 @@ function untaxedEntries(pass: ClassPass, { payments, sessions }: Spending): Entr
     ...sessions.filter((session) => isPayPerUse && session.passId === pass.id && !session.taxRate && session.cost)
       .map((session) => ({
         id: session.id, kind: "session" as const, day: format(new Date(session.sessionDate), "yyyy-MM-dd"),
-        label: `${session.units} ${pass.unitType}`, amount: session.cost, looksUntaxed: isWholeDollars(session.cost / session.units),
+        label: `${session.units} ${pass.unitType}`, amount: session.cost, looksUntaxed: isWholeDollars(session.cost / (session.units - session.freeUnits)),
       })),
   ].sort((a, b) => b.day.localeCompare(a.day));
 
